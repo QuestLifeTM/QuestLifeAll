@@ -28,13 +28,13 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>questlife</string>
-				<string>com.questlife.app</string>
+				<string>com.myquestlife.app</string>
 			</array>
 		</dict>
 		<dict>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>exp+questlife-native</string>
+				<string>exp+myquestlife</string>
 			</array>
 		</dict>
 	</array>

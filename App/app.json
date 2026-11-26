@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "QuestLife",
-    "slug": "questlife-native",
+    "slug": "myquestlife",
     "icon": "./assets/icons/questlife-app-icon.png",
     "scheme": "questlife",
     "version": "1.0.0",
@@ -64,7 +64,7 @@
     ],
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.questlife.app",
+      "bundleIdentifier": "com.myquestlife.app",
       "infoPlist": {
         "NSCameraUsageDescription": "QuestLife uses your camera to capture memories during an active quest and scan a friend's QR code.",
         "NSContactsUsageDescription": "QuestLife uses your contacts to help you find friends already on QuestLife.",
@@ -120,13 +120,13 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "0f9744b1-dcad-455d-afd6-ca7241336abd"
+        "projectId": "19ff6269-c681-45da-90db-49fdb6249997"
       }
     },
-    "owner": "agentatom",
+    "owner": "questlife",
     "runtimeVersion": "58.0.0",
     "updates": {
-      "url": "https://u.expo.dev/0f9744b1-dcad-455d-afd6-ca7241336abd"
+      "url": "https://u.expo.dev/19ff6269-c681-45da-90db-49fdb6249997"
     }
   }
 }
