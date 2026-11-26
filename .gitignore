@@ -1,0 +1,83 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Expo and React Native local state
+.expo/
+**/.expo/
+.expo-shared/
+
+# Supabase CLI local project-link and container state
+supabase/.temp/
+
+# Local editor and agent tooling
+.cursor/
+.codex/
+.impeccable/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.local
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Build and generated output
+dist/
+build/
+web-build/
+coverage/
+.turbo/
+.next/
+out/
+App/work/
+App/outputs/
+
+# Native build artifacts
+android/.gradle/
+android/app/build/
+ios/build/
+DerivedData/
+*.ipa
+*.apk
+*.aab
+*.jsbundle
+
+# Xcode user state
+xcuserdata/
+*.xcuserstate
+*.xccheckout
+*.moved-aside
+
+# Local reports and hosting state
+/output/
+.vercel/
+
+# Signing credentials (the standard Android debug key is retained)
+*.p8
+*.p12
+*.pfx
+*.pem
+*.key
+*.mobileprovision
+*.provisionprofile
+*.jks
+*.keystore
+!App/android/app/debug.keystore
+credentials.json
+
+# Native machine-specific state
+**/Pods/
+**/.gradle/
+**/local.properties

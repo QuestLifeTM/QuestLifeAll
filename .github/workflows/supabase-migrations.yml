@@ -1,0 +1,45 @@
+name: Supabase migration files
+
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/**'
+      - '.github/workflows/supabase-migrations.yml'
+  push:
+    branches:
+      - develop
+      - main
+    paths:
+      - 'supabase/migrations/**'
+      - '.github/workflows/supabase-migrations.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate migration files
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Check migration filenames (no database connection)
+        run: |
+          node --input-type=module <<'NODE'
+          import { readdirSync } from 'node:fs';
+          const files = readdirSync('supabase/migrations').filter(name => name.endsWith('.sql'));
+          if (files.length === 0) throw new Error('No migration files found');
+          const versions = new Set();
+          for (const file of files) {
+            const match = /^(\d{14})_[a-z0-9_]+\.sql$/.exec(file);
+            if (!match) throw new Error(`Invalid migration filename: ${file}`);
+            if (versions.has(match[1])) throw new Error(`Duplicate migration version: ${file}`);
+            versions.add(match[1]);
+          }
+          console.log(`Validated ${files.length} migration filenames. SQL replay is a separate release check.`);
+          NODE
+
+  # Remote deployment is intentionally omitted during infrastructure migration.
+  # Restore only after the new database is verified and release approval is configured.

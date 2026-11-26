@@ -1,0 +1,22 @@
+{
+  "expo": {
+    "name": "QuestLife Admin",
+    "slug": "questlife-admin",
+    "scheme": "questlife-admin",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      "expo-secure-store",
+      "@sentry/react-native",
+      "expo-status-bar",
+      "expo-web-browser"
+    ],
+    "ios": {
+      "supportsTablet": false
+    },
+    "android": {}
+  }
+}
