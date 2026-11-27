@@ -33,7 +33,6 @@ type ActiveQuestContextValue = {
   saveEntry: (input: { title: string; body: string }) => Promise<void>;
   enableTracking: () => Promise<void>;
   stopTracking: () => Promise<void>;
-  addActivityNote: (body: string, options?: { tutorialOnly?: boolean }) => Promise<void>;
   addPhoto: (uri: string, caption?: string, options?: { tutorialOnly?: boolean }) => Promise<void>;
   updateActivity: (id: number, value: string) => Promise<void>;
   deleteActivity: (id: number) => Promise<void>;
@@ -52,7 +51,6 @@ const ActiveQuestContext = createContext<ActiveQuestContextValue>({
   saveEntry: async () => undefined,
   enableTracking: async () => undefined,
   stopTracking: async () => undefined,
-  addActivityNote: async () => undefined,
   addPhoto: async () => undefined,
   updateActivity: async () => undefined,
   deleteActivity: async () => undefined,
@@ -330,13 +328,6 @@ export function ActiveQuestProvider({ children }: PropsWithChildren) {
     }
   }, [reload, snapshot, stopForegroundLocationWatch]);
 
-  const addActivityNote = useCallback(async (body: string, options: { tutorialOnly?: boolean } = {}) => {
-    if (!snapshot || !body.trim()) return;
-    await addActiveQuestActivity(snapshot.session.sessionId, { kind: "note", body, isTutorialMock: options.tutorialOnly });
-    await reload();
-    if (!options.tutorialOnly) void syncActiveQuestRecord(snapshot.session.sessionId).catch(() => undefined);
-  }, [reload, snapshot]);
-
   const addPhoto = useCallback(async (uri: string, caption?: string, options: { tutorialOnly?: boolean } = {}) => {
     if (!snapshot) return;
     const photo = await persistQuestPhoto(snapshot.session.sessionId, uri, options);
@@ -395,7 +386,7 @@ export function ActiveQuestProvider({ children }: PropsWithChildren) {
     setSnapshot(null);
   }, [finishGuestQuest, isGuestSession, retryCompletedRouteSync, snapshot, stopForegroundLocationWatch]);
 
-  const value = useMemo(() => ({ snapshot, liveLocation, loading, trackingMessage, reload, pause, resume, saveEntry, enableTracking, stopTracking, addActivityNote, addPhoto, updateActivity, deleteActivity, deletePhoto, finishLocalQuest }), [snapshot, liveLocation, loading, trackingMessage, reload, pause, resume, saveEntry, enableTracking, stopTracking, addActivityNote, addPhoto, updateActivity, deleteActivity, deletePhoto, finishLocalQuest]);
+  const value = useMemo(() => ({ snapshot, liveLocation, loading, trackingMessage, reload, pause, resume, saveEntry, enableTracking, stopTracking, addPhoto, updateActivity, deleteActivity, deletePhoto, finishLocalQuest }), [snapshot, liveLocation, loading, trackingMessage, reload, pause, resume, saveEntry, enableTracking, stopTracking, addPhoto, updateActivity, deleteActivity, deletePhoto, finishLocalQuest]);
   return <ActiveQuestContext.Provider value={value}>{children}</ActiveQuestContext.Provider>;
 }
 

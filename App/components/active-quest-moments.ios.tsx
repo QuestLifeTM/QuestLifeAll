@@ -34,7 +34,7 @@ type Moment = { id: string; at: string; uri?: string; photo?: ActiveQuestPhoto; 
 // Keep decoded media stable while navigating the carousel.
 const MomentMedia = memo(function MomentMedia({ moment, accent }: { moment: Moment; accent: string }) {
   return <>
-    {moment.uri ? <CachedImage uri={moment.uri} style={{ width: "100%", height: "100%" }} /> : <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: `${accent}18` }}><Ionicons name="videocam-outline" size={32} color={accent} /></View>}
+    {moment.uri ? <CachedImage uri={moment.uri} transition={0} style={{ width: "100%", height: "100%" }} /> : <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: `${accent}18` }}><Ionicons name="videocam-outline" size={32} color={accent} /></View>}
     {moment.video ? <View pointerEvents="none" style={{ position: "absolute", inset: 0, alignItems: "center", justifyContent: "center" }}><View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: "#0008", alignItems: "center", justifyContent: "center" }}><Ionicons name="play" size={24} color="#ffffff" /></View></View> : null}
   </>;
 });

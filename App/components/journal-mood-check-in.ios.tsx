@@ -12,7 +12,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { QuestStartCountdown } from "./quest-start-countdown.ios";
 import { MoodMotionEyes } from "./mood-motion-eyes.ios";
 import { categoryColor, T } from "@/components/theme";
-import { IconButton, SoftButton } from "@/components/ui";
+import { SoftButton } from "@/components/ui";
 import { useAuth } from "@/contexts/AuthContext";
 import { useReducedMotionPreference } from "@/hooks/useReducedMotionPreference";
 import { useAppViewport, useResponsiveScreenLayout } from "@/lib/responsive";
@@ -82,6 +82,7 @@ function MoodWord({ index, position, reduced, width }: { index: number; position
 export function MoodForm({ entryDate, mood, editable, onSave, onClose, ownerId, questTitle, onCountdownFinished, countdownSessionId, checkInOnly = false, successXp, questCategory, onConfirmStart }: MoodFormProps) {
   const isQuestStart = questTitle !== undefined && !checkInOnly;
   const [countingDown, setCountingDown] = useState(false);
+  const [countdownPresented, setCountdownPresented] = useState(false);
   const [ready, setReady] = useState(isQuestStart);
   const [hasChosen, setHasChosen] = useState(false);
   const [saveDate, setSaveDate] = useState(entryDate);
@@ -231,12 +232,13 @@ export function MoodForm({ entryDate, mood, editable, onSave, onClose, ownerId, 
   />;
 
   return <Modal visible animationType="fade" presentationStyle="overFullScreen" transparent onRequestClose={back} statusBarTranslucent>
-    <GestureHandlerRootView style={{ flex: 1, backgroundColor: countingDown ? "transparent" : T.bg }}>
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: countdownPresented ? "transparent" : T.bg }}>
       {!countingDown && <StatusBar style="dark" />}
-      {!countingDown && <Animated.View style={[{ flex: 1, paddingTop: insets.top, paddingBottom: insets.bottom }, canvas]}>
+      {/* Keep the opaque form behind the countdown until its entrance finishes. */}
+      {!countdownPresented && <Animated.View pointerEvents={countingDown ? "none" : "auto"} accessibilityElementsHidden={countingDown} style={[{ flex: 1, paddingTop: insets.top, paddingBottom: insets.bottom }, canvas]}>
         <View style={{ width: contentWidth, alignSelf: "center", paddingHorizontal: horizontalPadding, flex: 1 }}>
           <View style={styles.toolbar}>
-            {ready ? <View style={styles.icon} pointerEvents={saving ? "none" : "auto"} accessibilityState={{ disabled: saving }}><IconButton icon="arrow-back" label="Back" backAccent={readyInk} onPress={back} /></View> : <Pressable accessibilityRole="button" accessibilityLabel={editingNote ? "Back to mood" : "Back"} disabled={saving} onPress={back} style={styles.icon}><Ionicons name="chevron-back" size={24} color={ink} /></Pressable>}
+            {!ready && <Pressable accessibilityRole="button" accessibilityLabel={editingNote ? "Back to mood" : "Back"} disabled={saving} onPress={back} style={styles.icon}><Ionicons name="chevron-back" size={24} color={ink} /></Pressable>}
             {!saved && !ready && <Pressable accessibilityRole="button" accessibilityLabel="About mood check-ins" onPress={() => Alert.alert("A moment for you", checkInOnly ? "This check-in adds a point to this quest’s mood journey." : "Slide or tap to choose how you feel. Your mood is saved to this day's journal. Optional notes stay on this device and are removed when you sign out.")} style={styles.icon}><Ionicons name="information-circle-outline" size={23} color={ink} /></Pressable>}
           </View>
           <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
@@ -273,7 +275,7 @@ export function MoodForm({ entryDate, mood, editable, onSave, onClose, ownerId, 
                 {error && <Text accessibilityRole="alert" style={[styles.error, { color: ink }]}>{error}</Text>}
                 <View style={{ paddingTop: editingNote ? 8 : 24, marginTop: "auto" }}>
                   {ready ? <Animated.View entering={reduced ? FadeIn.duration(120) : FadeInRight.duration(220)} style={{ gap: 12 }}>
-                    <SoftButton label={saving ? "Starting…" : "Yes, let's go"} icon="arrow-forward" color={readyInk} disabled={saving} onPress={() => void confirmStart()} />
+                    <SoftButton label={saving ? "Starting…" : "Yes, let's go"} icon="arrow-forward" style={{ flexDirection: "row-reverse" }} color={readyInk} disabled={saving} onPress={() => void confirmStart()} />
                     <SoftButton label="Not now" inverse color={readyInk} disabled={saving} onPress={close} />
                   </Animated.View> : saved || !editable ? <>{!editable && note ? <Text selectable style={[styles.message, { color: ink, marginBottom: 20 }]}>{note}</Text> : null}{button(true)}</> : editingNote ? <Animated.View entering={reduced ? undefined : FadeIn.duration(180)} exiting={reduced ? undefined : FadeOut.duration(120)} style={[styles.noteEditor, { borderColor: `${ink}66` }]}>
                     <TextInput autoFocus accessibilityLabel="Mood note" placeholder="Add note" placeholderTextColor={`${ink}99`} value={note} onChangeText={setNote} multiline maxLength={MOOD_NOTE_LIMIT} editable={!saving && !loadingNote && !loadError} textAlignVertical="top" selectionColor={ink} style={[styles.noteInput, { color: ink }]} />
@@ -288,7 +290,7 @@ export function MoodForm({ entryDate, mood, editable, onSave, onClose, ownerId, 
           </KeyboardAvoidingView>
         </View>
       </Animated.View>}
-      {countingDown && <QuestStartCountdown title={questTitle ?? "Your quest"} sessionId={countdownSessionId} onFinished={() => onCountdownFinished?.()} />}
+      {countingDown && <QuestStartCountdown title={questTitle ?? "Your quest"} sessionId={countdownSessionId} onPresented={() => setCountdownPresented(true)} onFinished={() => onCountdownFinished?.()} />}
     </GestureHandlerRootView>
   </Modal>;
 }

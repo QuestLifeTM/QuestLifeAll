@@ -5,6 +5,9 @@ import { ActivityIndicator, Alert, AppState, Image, KeyboardAvoidingView, Linkin
 import { scheduleOnRN } from "react-native-worklets";
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from "expo-camera";
 import * as Crypto from "expo-crypto";
+import * as Haptics from "expo-haptics";
+import { getPermissionsAsync, requestPermissionsAsync, saveToLibraryAsync } from "expo-media-library/legacy";
+import { isHapticFeedbackEnabled } from "@/services/settings/settingsService";
 import { Ionicons } from "@expo/vector-icons";
 import Animated, { FadeIn, FadeInDown, FadeOut, Easing, useSharedValue, useAnimatedStyle, withTiming } from "react-native-reanimated";
 import { useResponsiveScreenLayout } from "@/lib/responsive";
@@ -87,8 +90,11 @@ export function QuestCamera({ accent, onClose, onSave, responseKind }: { respons
     lock.current = true; setBusy(true); setError(null);
     try {
       if (mode === "picture") {
-        const photo = await camera.current.takePictureAsync({ quality: 0.8 });
-        if (mounted.current && photo) setCapture({ id: Crypto.randomUUID(), kind: "photo", uri: photo.uri, mimeType: "image/jpeg" });
+        const photo = await camera.current.takePictureAsync({ quality: 0.8, shutterSound: false });
+        if (mounted.current && photo) {
+          if (isHapticFeedbackEnabled()) void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+          setCapture({ id: Crypto.randomUUID(), kind: "photo", uri: photo.uri, mimeType: "image/jpeg" });
+        }
       } else {
         recordingRef.current = true; setRecording(true); recordStarted.current = Date.now(); setSeconds(0);
         const video = await camera.current.recordAsync({ maxDuration: 30, maxFileSize: 30 * 1024 * 1024 });
@@ -105,7 +111,23 @@ export function QuestCamera({ accent, onClose, onSave, responseKind }: { respons
   async function save() {
     if (!captures.length || lock.current) return;
     lock.current = true; setBusy(true); setError(null);
-    try { for (const item of captures) { if (savedIds.current.has(item.id)) continue; await onSave({ ...item, captureGroupId }, ""); savedIds.current.add(item.id); } dismiss(); }
+    try {
+      for (const item of captures) {
+        if (savedIds.current.has(item.id)) continue;
+        await onSave({ ...item, captureGroupId }, "");
+        savedIds.current.add(item.id);
+        if (item.kind === "photo") {
+          try {
+            const permission = await getPermissionsAsync(true);
+            const granted = permission.granted || (permission.canAskAgain && (await requestPermissionsAsync(true)).granted);
+            if (granted) await saveToLibraryAsync(item.uri);
+          } catch {
+            // The quest already has a local copy even if Photos can't add it.
+          }
+        }
+      }
+      dismiss();
+    }
     catch (cause) { setError(cause instanceof Error ? cause.message : "Your moment couldn’t save. Try again."); }
     finally { lock.current = false; if (mounted.current) setBusy(false); }
   }

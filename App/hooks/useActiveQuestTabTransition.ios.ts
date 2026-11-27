@@ -12,6 +12,7 @@ const TRANSITION_EASING = Easing.bezier(0.42, 0, 0.58, 1);
 export function useActiveQuestTabTransition(initialTab: ActiveQuestTab) {
   const [state, setState] = useState({ tab: initialTab, mounted: [initialTab], request: 0 });
   const targetTab = useRef(initialTab);
+  const retainedTabs = useRef<ActiveQuestTab[]>([initialTab]);
   const mountedTabs = useRef<ActiveQuestTab[]>([initialTab]);
   const revision = useRef(0);
   const pending = useRef<{ tab: ActiveQuestTab; request: number } | null>(null);
@@ -25,6 +26,7 @@ export function useActiveQuestTabTransition(initialTab: ActiveQuestTab) {
     const request = ++revision.current;
     pending.current = null;
     targetTab.current = next;
+    if (!retainedTabs.current.includes(next)) retainedTabs.current = [...retainedTabs.current, next];
     mountedTabs.current = [next];
     for (const name of TABS) {
       cancelAnimation(progress[name]);
@@ -44,6 +46,7 @@ export function useActiveQuestTabTransition(initialTab: ActiveQuestTab) {
     if (reduced) { setTab(next); return; }
     const request = ++revision.current;
     targetTab.current = next;
+    if (!retainedTabs.current.includes(next)) retainedTabs.current = [...retainedTabs.current, next];
     pending.current = { tab: next, request };
     for (const name of TABS) cancelAnimation(progress[name]);
     // Rapid reversals retain each scene's current opacity and existing content.
@@ -73,5 +76,5 @@ export function useActiveQuestTabTransition(initialTab: ActiveQuestTab) {
     for (const name of TABS) cancelAnimation(progress[name]);
   }, [progress]);
 
-  return { tab: state.tab, mountedTabs: state.mounted, request: state.request, progress, reduced, setTab, selectTab, onSceneReady };
+  return { tab: state.tab, mountedTabs: state.mounted, retainedTabs: retainedTabs.current, request: state.request, progress, reduced, setTab, selectTab, onSceneReady };
 }

@@ -56,9 +56,8 @@ export function QuestJourneyVideos({ events, accent = T.blue, recent = false, lo
 }
 
 export function QuestTimelineXpPill({ event, accent }: { event?: JourneyEvent; accent: string }) {
-  const pending = Boolean(event?.prompt && event.syncState !== "synced" && !event.xp);
-  if (!event || (!event.xp && !pending)) return null;
-  return <View style={{ flexShrink: 0, borderRadius: 99, paddingHorizontal: 8, paddingVertical: 5, backgroundColor: `${accent}14`, borderWidth: 1, borderColor: `${accent}30` }}><Text style={{ color: accent, fontFamily: "RubikBold", fontSize: 10 }}>{pending ? "XP pending" : `+${event.xp} XP`}</Text></View>;
+  if (!event?.xp) return null;
+  return <View style={{ flexShrink: 0, borderRadius: 99, paddingHorizontal: 8, paddingVertical: 5, backgroundColor: `${accent}14`, borderWidth: 1, borderColor: `${accent}30` }}><Text style={{ color: accent, fontFamily: "RubikBold", fontSize: 10 }}>{`+${event.xp} XP`}</Text></View>;
 }
 
 export function QuestJourneyTimelineRow({ event, accent, last = false, imageTransition = 120, horizontal = false, width = 280 }: { event: JourneyEvent; accent: string; last?: boolean; imageTransition?: number; horizontal?: boolean; width?: number }) {
@@ -74,8 +73,8 @@ export function QuestJourneyTimelineRow({ event, accent, last = false, imageTran
   </View>;
 }
 
-export function QuestJourneyPanel({ accent, suppressed, onCapture, onNote, placement, motionEnabled = true }: {
-  accent: string; suppressed: boolean; onCapture: (prompt: QuestPrompt) => void; onNote: (prompt: QuestPrompt) => void;
+export function QuestJourneyPanel({ accent, suppressed, onCapture, placement, motionEnabled = true }: {
+  accent: string; suppressed: boolean; onCapture: (prompt: QuestPrompt) => void;
   placement?: "below-map" | "overlay"; motionEnabled?: boolean;
 }) {
   const { user } = useAuth();
@@ -91,40 +90,30 @@ export function QuestJourneyPanel({ accent, suppressed, onCapture, onNote, place
   const elapsed = snapshot?.session.journey?.version === 2 ? journeyElapsedMs(snapshot.session, now) : legacyElapsed;
   const [moodOpen, setMoodOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [retrying, setRetrying] = useState(false);
   if (!snapshot || !user) return null;
   const journey = snapshot.session.journey ?? emptyJourney();
   const prompts = availablePrompts(elapsed, journey).filter(prompt => {
-    // Standard mood, capture and note reminders sit below the map.
-    // Named side tasks and sync notices keep their floating placement.
+    // Standard mood and capture reminders sit below the map.
+    // Named side tasks keep their floating placement.
+    if (prompt.kind === "note" || prompt.responseKind === "note") return false;
     const belowMap = prompt.kind === "mood"
-      || (prompt.kind === "capture" && (prompt.title ?? "Capture a little moment") === "Capture a little moment")
-      || (prompt.kind === "note" && (prompt.title ?? "Write a quick note") === "Write a quick note");
+      || (prompt.kind === "capture" && (prompt.title ?? "Capture a little moment") === "Capture a little moment");
     return placement === "below-map" ? belowMap : placement === "overlay" ? !belowMap : true;
   });
   const moodPrompt = prompts.find(prompt => prompt.kind === "mood");
   const moodNotificationId = prompts.find(prompt => prompt.kind === "mood")?.id ?? "mood:anytime";
-  const pending = placement !== "below-map" && journey.events.some(e => e.syncState !== "synced");
-  async function retry() {
-    if (!snapshot || retrying) return;
-    setRetrying(true); setError(null);
-    try { await syncQuestJourney(snapshot.session.sessionId); }
-    catch { setError("Your moments are safe on this device. Sync couldn’t finish; try again when connected."); }
-    finally { setRetrying(false); }
-  }
   async function dismiss(id: string) {
     try { await dismissJourneyPrompt(snapshot!.session.sessionId, id); void syncQuestJourney(snapshot!.session.sessionId).catch(() => undefined); }
     catch { setError("Couldn’t dismiss this suggestion. Try again."); }
   }
   const showMood = Boolean(moodPrompt);
   const creativePrompts = prompts.filter(prompt => prompt.kind !== "mood");
-  if (suppressed || (!showMood && !creativePrompts.length && !pending && !error && !moodOpen)) return null;
+  if (suppressed || (!showMood && !creativePrompts.length && !error && !moodOpen)) return null;
   return <View style={{ gap: 12 }}>
     {showMood && <QuestNotification title="Mood check-in" detail="How are you feeling?" rewardXp={moodPrompt?.xp} icon="happy-outline" accent={accent} onOpen={() => setMoodOpen(true)} onDismiss={() => dismiss(moodNotificationId)} />}
-    {creativePrompts.map(prompt => <SideTaskMotion key={prompt.id} remaining={(prompt.expiresMs ?? Infinity) - elapsed} animateOnMount={prompt.kind !== "note"} motionEnabled={motionEnabled}>
-      <QuestNotification title={prompt.title ?? (prompt.kind === "capture" ? "Capture a little moment" : "Write a quick note")} detail={prompt.description ?? (prompt.kind === "capture" ? "Photo or video" : "A sentence is enough")} rewardXp={prompt.xp} countdown={prompt.expiresMs === undefined ? undefined : `${Math.floor(Math.ceil(Math.max(0, prompt.expiresMs - elapsed) / 1000) / 60)}:${String(Math.ceil(Math.max(0, prompt.expiresMs - elapsed) / 1000) % 60).padStart(2, "0")}`} icon={prompt.kind === "capture" ? "camera-outline" : "create-outline"} accent={accent} onOpen={() => prompt.kind === "capture" ? onCapture(prompt) : onNote(prompt)} onDismiss={() => dismiss(prompt.id)} />
+    {creativePrompts.map(prompt => <SideTaskMotion key={prompt.id} remaining={(prompt.expiresMs ?? Infinity) - elapsed} motionEnabled={motionEnabled}>
+      <QuestNotification title={prompt.title ?? "Capture a little moment"} detail={prompt.description ?? "Photo or video"} rewardXp={prompt.xp} countdown={prompt.expiresMs === undefined ? undefined : `${Math.floor(Math.ceil(Math.max(0, prompt.expiresMs - elapsed) / 1000) / 60)}:${String(Math.ceil(Math.max(0, prompt.expiresMs - elapsed) / 1000) % 60).padStart(2, "0")}`} icon="camera-outline" accent={accent} onOpen={() => onCapture(prompt)} onDismiss={() => dismiss(prompt.id)} />
     </SideTaskMotion>)}
-    {pending ? <View style={{ padding: 12, borderRadius: 18, borderWidth: 2, borderColor: T.border, backgroundColor: T.white, boxShadow: `4px 4px 0px ${T.border}`, flexDirection: "row", alignItems: "center", gap: 8 }}><Text accessibilityLiveRegion="polite" style={{ flex: 1, color: T.muted, fontFamily: "Rubik", fontSize: 12 }}>Moments saved · Upload / XP pending</Text><Pressable accessibilityRole="button" disabled={retrying} onPress={() => void retry()} style={{ minHeight: 44, justifyContent: "center" }}><Text style={{ color: T.dark, fontFamily: "RubikBold" }}>{retrying ? "Syncing…" : "Retry"}</Text></Pressable></View> : null}
     {error ? <Text accessibilityRole="alert" style={{ color: T.red }}>{error}</Text> : null}
     {moodOpen ? <MoodForm ownerId={user.id} entryDate={toLocalDateKey(new Date())} mood={null} editable saving={false} checkInOnly successXp={moodPrompt?.xp ?? 5} onClose={() => setMoodOpen(false)} onSave={async mood => {
       const elapsedNow = journeyElapsedMs(snapshot.session);

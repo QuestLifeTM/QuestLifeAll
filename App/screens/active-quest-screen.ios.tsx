@@ -63,14 +63,9 @@ export type ActiveQuestOnboardingOptions = {
   allowQuickActions?: boolean;
   /** Enables only the Take photo action in the expanded quick-actions menu. */
   allowPhotoCapture?: boolean;
-  /** Enables only the Quick note action in the expanded quick-actions menu. */
-  allowQuickNote?: boolean;
   /** Keeps the quick-actions affordance available while the tutorial pauses the quest timer. */
   showQuickActionsWhenPaused?: boolean;
   onQuickActionsOpened?: () => void;
-  onQuickNoteOpened?: () => void;
-  onQuickNoteSaved?: () => void;
-  onQuickNoteDiscarded?: () => void;
   onPhotoCaptureStarted?: () => void;
   onPhotoCaptureFinished?: (captured: boolean) => void;
   onPhotoSaved?: (result: { tutorialOnly: boolean }) => void;
@@ -362,9 +357,22 @@ function QuestStartupSurface({ accent, step }: { accent: string; step: QuestCoun
 }
 
 
-function FloatingQuestControls({ accent, duration, paused, takingPhoto, bottomInset, onTakePhoto, onQuickNote, onFinish, onTogglePaused, locked = false, forcedOpen = false, allowQuickActions = false, allowPhotoCapture = false, allowQuickNote = false, showQuickActionsWhenPaused = false, onQuickActionsOpened, onQuickNoteOpened, onOpenChange, onTimerHeightChange }: { accent: string; duration: string; paused: boolean; takingPhoto: boolean; bottomInset: number; onTakePhoto: () => void; onQuickNote: () => void; onFinish: () => void; onTogglePaused: () => void; locked?: boolean; forcedOpen?: boolean; allowQuickActions?: boolean; allowPhotoCapture?: boolean; allowQuickNote?: boolean; showQuickActionsWhenPaused?: boolean; onQuickActionsOpened?: () => void; onQuickNoteOpened?: () => void; onOpenChange?: (open: boolean) => void; onTimerHeightChange?: (height: number) => void }) {
-  const [open, setOpen] = useState(forcedOpen);
-  useEffect(() => { onOpenChange?.(open); }, [onOpenChange, open]);
+/** Fade a fixed blur surface so the live content and XP cards never unmount. */
+function QuestMenuBackdrop({ open, reduced, onClose }: { open: boolean; reduced: boolean; onClose: () => void }) {
+  const opacity = useSharedValue(0);
+  useEffect(() => {
+    opacity.set(withTiming(open ? 1 : 0, { duration: reduced ? 120 : 200, easing: Easing.bezier(0.23, 1, 0.32, 1) }));
+  }, [open, reduced, opacity]);
+  const motion = useAnimatedStyle(() => ({ opacity: opacity.get() }));
+  return <Reanimated.View pointerEvents={open ? "auto" : "none"} accessibilityElementsHidden={!open} style={[{ position: "absolute", inset: 0, zIndex: 20 }, motion]}>
+    <Pressable accessibilityRole="button" accessibilityLabel="Close quest actions" onPress={onClose} style={{ flex: 1 }}>
+      <BlurView pointerEvents="none" tint={T.isDark ? "dark" : "light"} intensity={18} style={{ position: "absolute", inset: 0 }} />
+    </Pressable>
+  </Reanimated.View>;
+}
+
+function FloatingQuestControls({ open, accent, duration, paused, takingPhoto, bottomInset, onTakePhoto, onFinish, onTogglePaused, locked = false, forcedOpen = false, allowQuickActions = false, allowPhotoCapture = false, showQuickActionsWhenPaused = false, onQuickActionsOpened, onOpenChange, onTimerHeightChange }: { open: boolean; accent: string; duration: string; paused: boolean; takingPhoto: boolean; bottomInset: number; onTakePhoto: () => void; onFinish: () => void; onTogglePaused: () => void; locked?: boolean; forcedOpen?: boolean; allowQuickActions?: boolean; allowPhotoCapture?: boolean; showQuickActionsWhenPaused?: boolean; onQuickActionsOpened?: () => void; onOpenChange: (open: boolean | ((current: boolean) => boolean)) => void; onTimerHeightChange?: (height: number) => void }) {
+  const setOpen = onOpenChange;
   const { isWide: wideLayout, height } = useResponsiveScreenLayout();
   const isWide = wideLayout && height >= 600;
   const menuProgress = useRef(new Animated.Value(forcedOpen ? 1 : 0)).current;
@@ -387,7 +395,6 @@ function FloatingQuestControls({ accent, duration, paused, takingPhoto, bottomIn
   // of the + menu prevents a duplicate destructive action.
   const actions: Array<{ label: string; icon: keyof typeof Ionicons.glyphMap; color: string; onPress: () => void }> = [
     ...(!paused ? [{ label: "End quest", icon: "flag" as const, color: T.red, onPress: onFinish }] : []),
-    { label: "Quick note", icon: "create-outline", color: T.orange, onPress: onQuickNote },
     { label: takingPhoto ? "Opening camera" : "Take photo", icon: takingPhoto ? "hourglass" : "camera", color: accent, onPress: onTakePhoto },
   ];
 
@@ -399,15 +406,14 @@ function FloatingQuestControls({ accent, duration, paused, takingPhoto, bottomIn
   const actionMenuPauseLift = pauseProgress.interpolate({ inputRange: [0, 1], outputRange: [-82, -164] });
   const actionMenuEnterLift = menuProgress.interpolate({ inputRange: [0, 1], outputRange: [16, 0] });
   const actionMenuLift = Animated.add(actionMenuPauseLift, actionMenuEnterLift);
-  if (isWide) return <View style={{ position: "absolute", right: 24, bottom: 24, width: 296, padding: 20, gap: 12, borderRadius: 20, backgroundColor: T.raised, borderWidth: 2, borderColor: T.border }}>
+  if (isWide) return <View style={{ position: "absolute", zIndex: 30, right: 24, bottom: 24, width: 296, padding: 20, gap: 12, borderRadius: 20, backgroundColor: T.raised, borderWidth: 2, borderColor: T.border }}>
     <Text style={{ color: T.muted, fontFamily: "RubikBold", fontSize: 13 }}>{paused ? "Quest paused" : "Quest time"}</Text>
     <Text style={{ color: T.dark, fontFamily: "RubikBlack", fontSize: 30, fontVariant: ["tabular-nums"] }}>{duration}</Text>
     <SoftButton label={paused ? "Resume quest" : "Pause quest"} icon={paused ? "play" : "pause"} color={accent} disabled={locked} onPress={onTogglePaused} />
-    <SoftButton label="Quick note" icon="create-outline" inverse disabled={locked} onPress={onQuickNote} />
     <SoftButton label={takingPhoto ? "Opening camera…" : "Take photo"} icon="camera" inverse disabled={locked || takingPhoto} onPress={onTakePhoto} />
     <SoftButton label="End quest" icon="flag" inverse color={T.red} disabled={locked} onPress={onFinish} />
   </View>;
-  return <View pointerEvents="box-none" style={{ position: "absolute", left: 20, right: 20, bottom: controlBottom, flexDirection: "row", alignItems: "flex-end", gap: 12 }}>
+  return <View pointerEvents="box-none" style={{ position: "absolute", zIndex: 30, left: 20, right: 20, bottom: controlBottom, flexDirection: "row", alignItems: "flex-end", gap: 12 }}>
     <View pointerEvents="none" style={{ position: "absolute", left: -20, right: -20, bottom: -controlBottom, height: 150, overflow: "hidden" }}>
       <MaskedView style={{ position: "absolute", inset: 0 }} maskElement={<LinearGradient colors={["transparent", "rgba(0,0,0,0.52)", "#000000"]} locations={[0, 0.42, 0.72]} style={{ flex: 1 }} />}>
         <BlurView tint={T.isDark ? "dark" : "light"} intensity={16} style={{ position: "absolute", inset: 0 }} />
@@ -426,7 +432,7 @@ function FloatingQuestControls({ accent, duration, paused, takingPhoto, bottomIn
       <Animated.View pointerEvents={open ? "auto" : "none"} style={{ position: "absolute", right: 0, bottom: 0, width: 240, gap: 10, opacity: menuProgress, transform: [{ translateY: actionMenuLift }, { scale: menuProgress.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) }] }}>
         {actions.map((action, index) => <View key={action.label} style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 10 }}>
           <View style={{ maxWidth: 150, minHeight: 38, borderRadius: 19, paddingHorizontal: 13, justifyContent: "center", backgroundColor: T.raised, borderWidth: 1, borderColor: T.border, boxShadow: `0px 4px 13px ${T.shadow}` }}><Text numberOfLines={1} style={{ color: T.dark, fontSize: 13, lineHeight: 17, fontWeight: "900" }}>{action.label}</Text></View>
-          <Pressable accessibilityRole="button" accessibilityLabel={action.label} disabled={(locked && !((action.label === "Take photo" && allowPhotoCapture) || (action.label === "Quick note" && allowQuickNote))) || (takingPhoto && action.label === "Take photo")} onPress={() => { haptic(); if (!forcedOpen) setOpen(false); if (action.label === "Quick note") onQuickNoteOpened?.(); action.onPress(); }} style={({ pressed }) => ({ width: 70, height: 70, borderRadius: 35, alignItems: "center", justifyContent: "center", backgroundColor: action.color, borderWidth: 3, borderColor: T.white, boxShadow: "0px 5px 13px rgba(35,40,37,0.20)", opacity: pressed ? 0.78 : 1, transform: [{ scale: pressed ? 0.93 : 1 }] })}><Ionicons name={action.icon} size={27} color={T.onAccent} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={action.label} disabled={(locked && !(action.label === "Take photo" && allowPhotoCapture)) || (takingPhoto && action.label === "Take photo")} onPress={() => { haptic(); if (!forcedOpen) setOpen(false); action.onPress(); }} style={({ pressed }) => ({ width: 70, height: 70, borderRadius: 35, alignItems: "center", justifyContent: "center", backgroundColor: action.color, borderWidth: 3, borderColor: T.white, boxShadow: "0px 5px 13px rgba(35,40,37,0.20)", opacity: pressed ? 0.78 : 1, transform: [{ scale: pressed ? 0.93 : 1 }] })}><Ionicons name={action.icon} size={27} color={T.onAccent} /></Pressable>
         </View>)}
       </Animated.View>
       <Animated.View pointerEvents={paused ? "auto" : "none"} style={{ position: "absolute", right: 0, bottom: 0, opacity: pauseProgress, transform: [{ scale: pauseProgress.interpolate({ inputRange: [0, 1], outputRange: [0.72, 1] }) }] }}>
@@ -507,7 +513,7 @@ export function ActiveQuestScreen({ preview = false, onboarding, previewQuest, p
   const { engine, refresh, startQuest, abandonActiveQuest } = useQuestEngine();
   const { guestSession } = useGuestQuest();
   const { showFeedback } = useAppFeedback();
-  const { snapshot, liveLocation, loading: activeQuestLoading, trackingMessage, pause, resume, saveEntry, enableTracking, stopTracking, addActivityNote, addPhoto, updateActivity, deleteActivity, deletePhoto, finishLocalQuest } = useActiveQuest();
+  const { snapshot, liveLocation, loading: activeQuestLoading, trackingMessage, pause, resume, saveEntry, enableTracking, stopTracking, addPhoto, updateActivity, deleteActivity, deletePhoto, finishLocalQuest } = useActiveQuest();
   const timelineSessionId = snapshot?.session.sessionId ?? "preview";
   const timelinePosition = useMemo(() => {
     let saved = timelinePositions.current.get(timelineSessionId);
@@ -518,7 +524,7 @@ export function ActiveQuestScreen({ preview = false, onboarding, previewQuest, p
     return saved;
   }, [timelineSessionId]);
   const { getQuest } = useContent();
-  const { tab, mountedTabs, request: tabRequest, progress: tabProgress, reduced: reducedTabMotion, setTab, selectTab, onSceneReady } = useActiveQuestTabTransition("entry");
+  const { tab, retainedTabs, request: tabRequest, progress: tabProgress, reduced: reducedTabMotion, setTab, selectTab, onSceneReady } = useActiveQuestTabTransition("entry");
   const [quickActionsOpen, setQuickActionsOpen] = useState(false);
   const [timerHeight, setTimerHeight] = useState(74);
   const [completeVisible, setCompleteVisible] = useState(false);
@@ -532,7 +538,6 @@ export function ActiveQuestScreen({ preview = false, onboarding, previewQuest, p
   const cameraSaved = useRef(false);
   const [takingPhoto, setTakingPhoto] = useState(false);
   const [capturePrompt, setCapturePrompt] = useState<QuestPrompt | undefined>();
-  const [notePrompt, setNotePrompt] = useState<QuestPrompt | undefined>();
   const [savingMoment, setSavingMoment] = useState(false);
   const savingMomentRef = useRef(false);
   const changingPauseRef = useRef(false);
@@ -540,8 +545,6 @@ export function ActiveQuestScreen({ preview = false, onboarding, previewQuest, p
   const [pendingPhotoUri, setPendingPhotoUri] = useState<string | null>(null);
   const [pendingPhotoCaption, setPendingPhotoCaption] = useState("");
   const [pendingPhotoIsTutorialMock, setPendingPhotoIsTutorialMock] = useState(false);
-  const [quickNoteVisible, setQuickNoteVisible] = useState(false);
-  const [quickNote, setQuickNote] = useState("");
   const [managedActivity, setManagedActivity] = useState<ActiveQuestActivity | null>(null);
   const [managedPhoto, setManagedPhoto] = useState<ActiveQuestPhoto | null>(null);
   const [deleteConfirmationVisible, setDeleteConfirmationVisible] = useState(false);
@@ -746,9 +749,10 @@ export function ActiveQuestScreen({ preview = false, onboarding, previewQuest, p
   const previewLocation = previewRoute?.at(-1);
 
   const openActivityManager = useCallback((activity: ActiveQuestActivity) => {
+    if (activity.kind !== "photo") return;
     setManagedActivity(activity);
     setManagedPhoto(activity.photoId ? snapshot?.photos.find((photo) => photo.id === activity.photoId) ?? null : null);
-    setActivityDraft(activity.kind === "photo" ? activity.caption ?? "" : activity.body ?? "");
+    setActivityDraft(activity.caption ?? "");
   }, [snapshot?.photos]);
 
   if (completeVisible && completedQuest && completedRecap) return <LogLoreFlow
@@ -847,31 +851,6 @@ export function ActiveQuestScreen({ preview = false, onboarding, previewQuest, p
     onboarding?.onPhotoCaptureFinished?.(true);
     onboarding?.onPhotoSaved?.({ tutorialOnly: isGuestQuest });
   };
-  const saveQuickNote = async () => {
-    const note = quickNote.trim();
-    if (!note) {
-      if (onboarding?.allowQuickNote) {
-        showFeedback({ message: "Write a note before saving it.", icon: "create", color: T.orange });
-        return;
-      }
-      setQuickNoteVisible(false);
-      return;
-    }
-    if (savingMomentRef.current) return;
-    savingMomentRef.current = true; setSavingMoment(true);
-    try {
-      if (isGuestQuest || !snapshot) await addActivityNote(note);
-      else {
-        const elapsed = journeyElapsedMs(snapshot.session);
-        const eligible = availablePrompts(elapsed, snapshot.session.journey ?? emptyJourney()).find(p => p.id === notePrompt?.id);
-        await saveJourneyEvent(snapshot.session.sessionId, { kind: "note", body: note, activeElapsedMs: elapsed, prompt: eligible });
-      }
-    } catch { showFeedback({ message: "Couldn’t save your note. Please try again.", icon: "alert-circle", color: T.red }); return; } finally { savingMomentRef.current = false; setSavingMoment(false); }
-    setQuickNote("");
-    setQuickNoteVisible(false);
-    showFeedback({ message: "Quick note saved to your quest.", icon: "create", color: T.orange });
-    onboarding?.onQuickNoteSaved?.();
-  };
   const savePendingPhoto = async () => {
     if (!pendingPhotoUri) return;
     if (savingMomentRef.current) return;
@@ -902,18 +881,17 @@ export function ActiveQuestScreen({ preview = false, onboarding, previewQuest, p
     savingMomentRef.current = true; setSavingMoment(true);
     try { await updateActivity(managedActivity.id, activityDraft); } catch { showFeedback({ message: "Couldn’t save your changes. Please try again.", icon: "alert-circle", color: T.red }); return; } finally { savingMomentRef.current = false; setSavingMoment(false); }
     closeActivityManager();
-    showFeedback({ message: managedActivity.kind === "photo" ? "Photo caption updated." : "Quick note updated.", icon: "checkmark-circle", color: accent });
+    showFeedback({ message: "Photo caption updated.", icon: "checkmark-circle", color: accent });
   };
   const deleteManagedItem = async () => {
     if (savingMomentRef.current) return;
-    const isPhoto = Boolean(managedPhoto || managedActivity?.photoId);
     savingMomentRef.current = true; setSavingMoment(true);
     try {
       if (managedPhoto) await deletePhoto(managedPhoto.id);
       else if (managedActivity) await deleteActivity(managedActivity.id);
       setDeleteConfirmationVisible(false);
       setManagedActivity(null); setManagedPhoto(null); setActivityDraft("");
-      showFeedback({ message: isPhoto ? "Photo deleted." : "Quick note deleted.", icon: "trash", color: T.red });
+      showFeedback({ message: "Photo deleted.", icon: "trash", color: T.red });
     } catch {
       showFeedback({ message: "Couldn’t delete this item. Please try again.", icon: "alert-circle", color: T.red });
     } finally { savingMomentRef.current = false; setSavingMoment(false); }
@@ -944,7 +922,7 @@ export function ActiveQuestScreen({ preview = false, onboarding, previewQuest, p
       <ActiveQuestTabScene name="map" active={tab === "map"} present={true} progress={tabProgress.map} request={tabRequest} reduced={reducedTabMotion} onReady={onSceneReady}>
         {isStartingQuest ? <QuestStartupSurface accent={accent} step={countdownStep} /> : <LiveMap accent={accent} route={renderedRoute} renderSegments={renderedSegments} deviceLocation={deviceLocation ?? (previewLocation ? { latitude: previewLocation.latitude, longitude: previewLocation.longitude } : null)} liveLocation={liveLocation} trackingStatus={snapshot?.session.trackingStatus ?? "idle"} trackingMessage={trackingMessage} notice={null} onEnableTracking={handleEnableRouteRecording} forceEnablePrompt={onboarding?.guideStep === "route"} routePromptNudge={onboarding?.routePromptNudge} showUserLocation={!preview} animateInitialCamera={!preview} quickActionsOpen={quickActionsOpen} paused={paused} bottomInset={screenInsets.bottom} timerHeight={timerHeight} />}
       </ActiveQuestTabScene>
-      <ActiveQuestTabScene name="entry" active={tab === "entry"} present={mountedTabs.includes("entry")} progress={tabProgress.entry} request={tabRequest} reduced={reducedTabMotion} onReady={onSceneReady}>
+      <ActiveQuestTabScene name="entry" active={tab === "entry"} present={retainedTabs.includes("entry")} progress={tabProgress.entry} request={tabRequest} reduced={reducedTabMotion} onReady={onSceneReady}>
         <QuestInstructions quest={quest} accent={accent} disabled={Boolean(onboarding?.locked)} />
         <View style={{ flex: 1, paddingRight: wideWorkspace ? 344 : 0 }}>
           <ActivityTimeline
@@ -959,13 +937,13 @@ export function ActiveQuestScreen({ preview = false, onboarding, previewQuest, p
             focusLatest={Boolean(onboarding?.focusLatestActivity)}
             overview={<>
               <QuestRouteCard accent={accent} route={renderedRoute} renderSegments={renderedSegments} liveLocation={liveLocation} deviceLocation={deviceLocation ?? (previewLocation ? { latitude: previewLocation.latitude, longitude: previewLocation.longitude } : null)} trackingStatus={snapshot?.session.trackingStatus ?? "idle"} trackingMessage={trackingMessage} distanceMeters={snapshot?.session.distanceMeters ?? 0} showUserLocation={!preview} onEnableTracking={handleEnableRouteRecording} />
-              {!isGuestQuest && !preview && !countdownStep && !photoSavedVisible ? <QuestJourneyPanel motionEnabled={false} placement="below-map" accent={accent} suppressed={takingPhoto || quickNoteVisible || quickActionsOpen || Boolean(managedActivity || managedPhoto) || finishReviewVisible || isStartingQuest} onCapture={prompt => { setCapturePrompt(prompt); setTakingPhoto(true); }} onNote={prompt => { setNotePrompt(prompt); setQuickNoteVisible(true); }} /> : null}
+              {!isGuestQuest && !preview && !countdownStep && !photoSavedVisible ? <QuestJourneyPanel motionEnabled={false} placement="below-map" accent={accent} suppressed={takingPhoto || Boolean(managedActivity || managedPhoto) || finishReviewVisible || isStartingQuest} onCapture={prompt => { setCapturePrompt(prompt); setTakingPhoto(true); }} /> : null}
               <QuestMoments imageTransition={0} photos={snapshot?.photos ?? []} events={snapshot?.session.journey?.events ?? []} accent={accent} onManage={openPhotoManager} onCapture={() => void takePhoto()} loading={activeQuestLoading && !snapshot} captureDisabled={takingPhoto || isStartingQuest || !snapshot || Boolean(onboarding?.locked && !onboarding?.allowPhotoCapture)} />
             </>}
           />
         </View>
       </ActiveQuestTabScene>
-      <ActiveQuestTabScene name="album" active={tab === "album"} present={mountedTabs.includes("album")} progress={tabProgress.album} request={tabRequest} reduced={reducedTabMotion} onReady={onSceneReady}>
+      <ActiveQuestTabScene name="album" active={tab === "album"} present={retainedTabs.includes("album")} progress={tabProgress.album} request={tabRequest} reduced={reducedTabMotion} onReady={onSceneReady}>
         <View style={{ flex: 1, paddingRight: wideWorkspace ? 344 : 0 }}>
           <ActiveQuestMoments photos={snapshot?.photos ?? []} events={snapshot?.session.journey?.events ?? []} accent={accent} onManage={openPhotoManager} empty={<QuestMoments photos={snapshot?.photos ?? []} events={snapshot?.session.journey?.events ?? []} accent={accent} onManage={openPhotoManager} onCapture={() => void takePhoto()} loading={activeQuestLoading && !snapshot} captureDisabled={takingPhoto || isStartingQuest || !snapshot || Boolean(onboarding?.locked && !onboarding?.allowPhotoCapture)} />} />
         </View>
@@ -973,19 +951,13 @@ export function ActiveQuestScreen({ preview = false, onboarding, previewQuest, p
     </View>
     {!isGuestQuest && !preview && !countdownStep && !photoSavedVisible ? <View pointerEvents="box-none" style={{ position: "absolute", zIndex: 10, left: 20, right: 20, bottom: Math.max(screenInsets.bottom + 10, 18) + timerHeight + 16, alignItems: "center" }}>
       <ScrollView style={{ maxHeight: viewportHeight * 0.36, width: "100%", maxWidth: 420 }} contentContainerStyle={{ padding: 4 }}>
-        <QuestJourneyPanel motionEnabled={tab !== "entry"} placement="overlay" accent={accent} suppressed={takingPhoto || quickNoteVisible || quickActionsOpen || Boolean(managedActivity || managedPhoto) || finishReviewVisible || isStartingQuest} onCapture={prompt => { setCapturePrompt(prompt); setTakingPhoto(true); }} onNote={prompt => { setNotePrompt(prompt); setQuickNoteVisible(true); }} />
+        <QuestJourneyPanel motionEnabled={tab !== "entry"} placement="overlay" accent={accent} suppressed={takingPhoto || Boolean(managedActivity || managedPhoto) || finishReviewVisible || isStartingQuest} onCapture={prompt => { setCapturePrompt(prompt); setTakingPhoto(true); }} />
       </ScrollView>
     </View> : null}
     {!countdownStep && photoSavedVisible ? <QuestNoticePill notice="photo-saved" accent={accent} message={trackingMessage} bottomOffset={Math.max(screenInsets.bottom + 10, 18) + timerHeight + 16} /> : null}
-    <FloatingQuestControls accent={accent} duration={duration} paused={paused} takingPhoto={takingPhoto} bottomInset={screenInsets.bottom} onTakePhoto={() => void takePhoto()} onQuickNote={() => { setNotePrompt(undefined); setQuickNoteVisible(true); }} onFinish={openFinishReview} onTogglePaused={togglePaused} locked={Boolean(onboarding?.locked)} forcedOpen={Boolean(onboarding?.forceQuickActionsOpen) || onboarding?.allowPhotoCapture || onboarding?.allowQuickNote} allowQuickActions={Boolean(onboarding?.allowQuickActions)} allowPhotoCapture={Boolean(onboarding?.allowPhotoCapture)} allowQuickNote={Boolean(onboarding?.allowQuickNote)} showQuickActionsWhenPaused={Boolean(onboarding?.showQuickActionsWhenPaused)} onQuickActionsOpened={onboarding?.onQuickActionsOpened} onQuickNoteOpened={onboarding?.onQuickNoteOpened} onOpenChange={setQuickActionsOpen} onTimerHeightChange={setTimerHeight} />
+    <QuestMenuBackdrop open={quickActionsOpen} reduced={reducedTabMotion} onClose={() => setQuickActionsOpen(false)} />
+    <FloatingQuestControls open={quickActionsOpen} accent={accent} duration={duration} paused={paused} takingPhoto={takingPhoto} bottomInset={screenInsets.bottom} onTakePhoto={() => void takePhoto()} onFinish={openFinishReview} onTogglePaused={togglePaused} locked={Boolean(onboarding?.locked)} forcedOpen={Boolean(onboarding?.forceQuickActionsOpen) || onboarding?.allowPhotoCapture} allowQuickActions={Boolean(onboarding?.allowQuickActions)} allowPhotoCapture={Boolean(onboarding?.allowPhotoCapture)} showQuickActionsWhenPaused={Boolean(onboarding?.showQuickActionsWhenPaused)} onQuickActionsOpened={onboarding?.onQuickActionsOpened} onOpenChange={setQuickActionsOpen} onTimerHeightChange={setTimerHeight} />
     <FinishQuestReviewSheet promptIndex={finishPromptIndex} visible={finishReviewVisible} accent={accent} onContinue={continueQuest} onEndQuest={() => { void stopTracking().catch(() => showFeedback({ message: "Couldn’t stop route recording. Please check location settings.", icon: "alert-circle", color: T.red })); setFinishReviewVisible(false); setCompletedQuest(quest); captureCompletionRecap(); setCompleteVisible(true); }} />
-    <Sheet visible={quickNoteVisible} onClose={() => { if (savingMomentRef.current) return; setQuickNote(""); setQuickNoteVisible(false); onboarding?.onQuickNoteDiscarded?.(); }} maxHeight="58%">
-      <View style={{ paddingHorizontal: 24, paddingBottom: 26, gap: 14 }}>
-        <View style={{ gap: 3 }}><Text style={{ color: T.dark, fontSize: 24, lineHeight: 30, fontWeight: "900" }}>Quick note</Text><Text style={{ color: T.muted, fontSize: 13, lineHeight: 19, fontWeight: "700" }}>Capture something before it slips away.</Text></View>
-        <TextInput value={quickNote} onChangeText={setQuickNote} autoFocus multiline textAlignVertical="top" placeholder="Found a hidden café." placeholderTextColor={T.muted} style={{ minHeight: 148, borderWidth: 2, borderColor: T.border, borderRadius: 18, padding: 14, color: T.dark, fontSize: 16, lineHeight: 23, fontWeight: "700", backgroundColor: T.bg }} />
-        <View style={{ flexDirection: "row", gap: 11 }}><Pressable accessibilityRole="button" accessibilityLabel="Delete note" onPress={() => { setQuickNote(""); setQuickNoteVisible(false); onboarding?.onQuickNoteDiscarded?.(); }} style={({ pressed }) => ({ flex: 1, minHeight: 54, borderRadius: 19, alignItems: "center", justifyContent: "center", backgroundColor: `${T.red}12`, borderWidth: 1.5, borderColor: `${T.red}42`, opacity: pressed ? 0.7 : 1 })}><Text style={{ color: T.red, fontSize: 16, fontWeight: "900" }}>Delete</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Save note" disabled={savingMoment} accessibilityState={{ disabled: savingMoment }} onPress={() => void saveQuickNote()} style={({ pressed }) => ({ flex: 1, minHeight: 54, borderRadius: 19, alignItems: "center", justifyContent: "center", backgroundColor: T.primaryButton, borderBottomWidth: 5, borderBottomColor: T.primaryButtonEdge, opacity: pressed ? 0.78 : 1, transform: [{ translateY: pressed ? 3 : 0 }] })}><Text style={{ color: T.onBlueButton, fontSize: 16, fontWeight: "900" }}>Save</Text></Pressable></View>
-      </View>
-    </Sheet>
     <Sheet visible={Boolean(pendingPhotoUri)} onClose={() => { if (savingMomentRef.current) return; setPendingPhotoUri(null); setPendingPhotoCaption(""); setPendingPhotoIsTutorialMock(false); onboarding?.onPhotoDiscarded?.(); }} maxHeight="88%" fillHeight>
       <ScrollView contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: 26, gap: 14 }} keyboardShouldPersistTaps="handled">
         <View style={{ gap: 3 }}><Text style={{ color: T.dark, fontSize: 24, lineHeight: 30, fontWeight: "900" }}>{pendingPhotoIsTutorialMock ? "A sample quest moment" : "Your quest moment"}</Text><Text style={{ color: T.muted, fontSize: 13, lineHeight: 19, fontWeight: "700" }}>{pendingPhotoIsTutorialMock ? "This tutorial sample helps introduce the app’s features. It won’t be saved to your official journal." : "This is the photo you took. Add a note to remember it later."}</Text></View>
@@ -997,15 +969,15 @@ export function ActiveQuestScreen({ preview = false, onboarding, previewQuest, p
     </Sheet>
     <Sheet visible={Boolean(managedActivity || managedPhoto)} onClose={closeActivityManager} maxHeight="70%">
       <View style={{ paddingHorizontal: 24, paddingBottom: 26, gap: 14 }}>
-        <View style={{ gap: 3 }}><Text style={{ color: T.dark, fontSize: 24, lineHeight: 30, fontWeight: "900" }}>{managedPhoto ? "Manage photo" : "Manage quick note"}</Text><Text style={{ color: T.muted, fontSize: 13, lineHeight: 19, fontWeight: "700" }}>{managedPhoto ? "Update its caption or remove it from this quest." : "Make a change or remove this note."}</Text></View>
+        <View style={{ gap: 3 }}><Text style={{ color: T.dark, fontSize: 24, lineHeight: 30, fontWeight: "900" }}>Manage photo</Text><Text style={{ color: T.muted, fontSize: 13, lineHeight: 19, fontWeight: "700" }}>Update its caption or remove it from this quest.</Text></View>
         {managedPhoto ? <Image source={{ uri: managedPhoto.uri }} resizeMode="cover" style={{ width: "100%", aspectRatio: 1.6, borderRadius: 18, backgroundColor: T.border }} /> : null}
-        {managedActivity ? <TextInput value={activityDraft} onChangeText={setActivityDraft} multiline textAlignVertical="top" placeholder={managedPhoto ? "Add a caption" : "Write a quick note"} placeholderTextColor={T.muted} style={{ minHeight: 106, borderWidth: 2, borderColor: T.border, borderRadius: 18, padding: 13, color: T.dark, fontSize: 15, lineHeight: 22, fontWeight: "700", backgroundColor: T.bg }} /> : null}
+        {managedActivity ? <TextInput value={activityDraft} onChangeText={setActivityDraft} multiline textAlignVertical="top" placeholder="Add a caption" placeholderTextColor={T.muted} style={{ minHeight: 106, borderWidth: 2, borderColor: T.border, borderRadius: 18, padding: 13, color: T.dark, fontSize: 15, lineHeight: 22, fontWeight: "700", backgroundColor: T.bg }} /> : null}
         <View style={{ flexDirection: "row", gap: 10 }}><Pressable accessibilityRole="button" accessibilityLabel="Delete activity" disabled={savingMoment} accessibilityState={{ disabled: savingMoment }} onPress={() => setDeleteConfirmationVisible(true)} style={({ pressed }) => ({ flex: 1, minHeight: 52, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: `${T.red}12`, borderWidth: 1.5, borderColor: `${T.red}45`, opacity: pressed ? 0.7 : 1 })}><Text style={{ color: T.red, fontSize: 15, fontWeight: "900" }}>Delete</Text></Pressable>{managedActivity ? <Pressable accessibilityRole="button" accessibilityLabel="Save activity changes" disabled={savingMoment} accessibilityState={{ disabled: savingMoment }} onPress={() => void saveActivityEdit()} style={({ pressed }) => ({ flex: 1, minHeight: 52, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: accent, borderBottomWidth: 5, borderBottomColor: `${accent}a8`, opacity: pressed ? 0.78 : 1, transform: [{ translateY: pressed ? 3 : 0 }] })}><Text style={{ color: T.onAccent, fontSize: 15, fontWeight: "900" }}>Save changes</Text></Pressable> : null}</View>
       </View>
     </Sheet>
     <Sheet visible={deleteConfirmationVisible} onClose={() => { if (!savingMoment) setDeleteConfirmationVisible(false); }} maxHeight="50%">
       <View style={{ paddingHorizontal: 24, paddingBottom: 24, gap: 14 }}>
-        <Text style={{ color: T.dark, fontSize: 22, fontWeight: "900" }}>{managedPhoto || managedActivity?.photoId ? "Delete photo?" : "Delete quick note?"}</Text>
+        <Text style={{ color: T.dark, fontSize: 22, fontWeight: "900" }}>Delete photo?</Text>
         <Text style={{ color: T.muted, fontSize: 14, lineHeight: 20 }}>This removes it from your active quest.</Text>
         <SoftButton label="Delete" icon="trash" color={T.red} disabled={savingMoment} onPress={() => void deleteManagedItem()} />
         <SoftButton label="Cancel" inverse color={accent} disabled={savingMoment} onPress={() => setDeleteConfirmationVisible(false)} />

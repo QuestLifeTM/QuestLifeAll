@@ -19,7 +19,7 @@ export function ActiveQuestTabScene({ name, active, present, progress, request, 
     // leave a selected page transparent waiting for another layout event.
     if (active && present) onReady(name, request);
   }, [active, present, name, request, onReady]);
-  return <Reanimated.View collapsable={false} pointerEvents={active ? "auto" : "none"}
+  return <Reanimated.View needsOffscreenAlphaCompositing collapsable={false} pointerEvents={active ? "auto" : "none"}
     accessibilityElementsHidden={!active} importantForAccessibility={active ? "auto" : "no-hide-descendants"}
     style={[{ position: "absolute", inset: 0, zIndex: active ? 2 : 1, backgroundColor: T.bg }, motion]}>
     {present ? <View collapsable={false} style={{ flex: 1 }} onLayout={event => {
