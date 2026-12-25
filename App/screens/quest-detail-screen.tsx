@@ -3,17 +3,19 @@ import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Alert, Image, Platform, ScrollView, Share, Text, View } from "react-native";
-import Reanimated from "react-native-reanimated";
+import { LinearGradient } from "expo-linear-gradient";
+import Reanimated, { Extrapolation, interpolate, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 
 import { PartyCategoryIcon } from "@/components/party-category-icon";
 import * as SecureStore from "@/lib/device-storage";
 import { ProfileAvatar } from "@/components/profile-avatar";
 import { categoryColor, difficultyColor, T } from "@/components/theme";
-import { EmptyState, GradientBand, IconButton, Screen, Sheet, useResponsiveScreenLayout } from "@/components/ui";
+import { EmptyState, Entrance, GradientBand, IconButton, Screen, Sheet, useResponsiveScreenLayout } from "@/components/ui";
 import { useContent } from "@/contexts/ContentContext";
 import { useActiveQuest } from "@/contexts/ActiveQuestContext";
 import { useQuestEngine } from "@/contexts/QuestEngineContext";
 import { useQuestSave } from "@/contexts/QuestSaveContext";
+import { useReducedMotionPreference } from "@/hooks/useReducedMotionPreference";
 import { useSocial } from "@/contexts/SocialContext";
 import { engineErrorMessage, fetchQuestReviews } from "@/services/engine/questEngineService";
 import { Quest } from "@/types/content";
@@ -56,6 +58,13 @@ function Stat({ label, value, icon, color, bordered }: { label: string; value: s
   return <View style={{ flex: 1, minWidth: 0, alignItems: "center", gap: 4, paddingHorizontal: 6, borderLeftWidth: bordered ? 1 : 0, borderLeftColor: T.border }}><View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>{icon ? <Ionicons name={icon} size={15} color={color} /> : null}<Text numberOfLines={1} style={{ color: T.dark, fontFamily: "RubikBlack", fontSize: 20 }}>{value}</Text></View><Text numberOfLines={1} style={{ color: T.muted, fontFamily: "RubikBold", fontSize: 10, letterSpacing: 0.3, textTransform: "uppercase" }}>{label}</Text></View>;
 }
 
+// Android and web keep their original static layout.
+const isIOS = Platform.OS === "ios";
+
+function Reveal({ delay, children }: { delay: number; children: React.ReactNode }) {
+  return isIOS ? <Entrance delay={delay}>{children}</Entrance> : <>{children}</>;
+}
+
 export function QuestDetailScreen({ id, onBack, previewQuest }: { id?: string; onBack: () => void; previewQuest?: Quest }) {
   const router = useRouter();
   const { horizontalPadding, insets } = useResponsiveScreenLayout();
@@ -72,6 +81,20 @@ export function QuestDetailScreen({ id, onBack, previewQuest }: { id?: string; o
   const [startEducationVisible, setStartEducationVisible] = useState(false);
   const [doingNowBlockVisible, setDoingNowBlockVisible] = useState(false);
   const [abandoningCurrentQuest, setAbandoningCurrentQuest] = useState(false);
+
+  const reducedMotion = useReducedMotionPreference();
+  const scrollY = useSharedValue(0);
+  const onScroll = useAnimatedScrollHandler({ onScroll: (event) => { scrollY.value = event.contentOffset.y; } });
+  // Opacity and transforms only, so scrolling never re-lays out the content.
+  const headingStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(scrollY.value, [0, 90], [1, 0.2], Extrapolation.CLAMP),
+    transform: reducedMotion ? [] : [
+      { translateY: interpolate(scrollY.value, [0, 90], [0, 14], Extrapolation.CLAMP) },
+      { scale: interpolate(scrollY.value, [-100, 0, 90], [1.04, 1, 0.97], Extrapolation.CLAMP) },
+    ],
+  }));
+  const barStyle = useAnimatedStyle(() => ({ opacity: interpolate(scrollY.value, [40, 90], [0, 1], Extrapolation.CLAMP) }));
+  const barTitleStyle = useAnimatedStyle(() => ({ transform: [{ translateY: reducedMotion ? 0 : interpolate(scrollY.value, [40, 90], [10, 0], Extrapolation.CLAMP) }] }));
 
   const isActive = engine?.doingNowSession?.questId === quest?.id;
   const inProgressSession = engine?.inProgressSessions.find((session) => session.questId === quest?.id) ?? null;
@@ -154,15 +177,32 @@ export function QuestDetailScreen({ id, onBack, previewQuest }: { id?: string; o
   const nativeShare = async () => { await Share.share({ message: `Try the QuestLife quest “${quest.title}”: ${quest.description}` }); };
   const sendToFriend = async (challenge: boolean) => { if (!shareFriendId) return; if (challenge) await challengeFriend(shareFriendId, quest.id); else await shareQuestWith(shareFriendId, quest.id); setShareVisible(false); setShareFriendId(null); };
 
+  const topPadding = Math.max(insets.top + 8, 20);
+  const creator = <View accessibilityLabel={isQuestLifeTeam ? "Created by QuestLife Team, verified" : `Created by ${creatorHandle}`} style={{ flexDirection: "row", alignItems: "center", minHeight: 23, gap: 5 }}><Text numberOfLines={1} style={{ flexShrink: 1, color: T.muted, fontFamily: "RubikBold", fontSize: 13, lineHeight: 18 }}>by {creatorHandle}</Text>{isQuestLifeTeam ? <Image source={questLifeVerifiedBadge} accessibilityLabel="Verified QuestLife Team" style={{ width: 26, height: 23 }} resizeMode="contain" /> : null}</View>;
+
   return <Screen scroll={false} padded={false}>
     <View style={{ flex: 1 }}>
-      <GradientBand color={quest.color} bleedTop bleedTopSpacing={6}><View style={{ ...edgePadding, paddingBottom: 4 }}><View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}><View style={{ flex: 1, minWidth: 0, gap: 6 }}><View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}><QuestHeaderPill label={quest.category} color={category.text} backgroundColor={category.bg} icon={<PartyCategoryIcon category={quest.category} size={13} color={category.text} strokeWidth={2.1} />} /><QuestHeaderPill label={quest.difficulty} color={difficulty.text} backgroundColor={difficulty.bg} icon={<Ionicons name={difficultyIcons[quest.difficulty]} size={13} color={difficulty.text} />} /></View><Text numberOfLines={2} style={{ color: T.dark, fontFamily: "RubikBlack", fontSize: 29, lineHeight: 32 }}>{quest.title}</Text><View accessibilityLabel={isQuestLifeTeam ? "Created by QuestLife Team, verified" : `Created by ${creatorHandle}`} style={{ flexDirection: "row", alignItems: "center", minHeight: 23, gap: 5 }}><Text numberOfLines={1} style={{ flexShrink: 1, color: T.muted, fontFamily: "RubikBold", fontSize: 13, lineHeight: 18 }}>by {creatorHandle}</Text>{isQuestLifeTeam ? <Image source={questLifeVerifiedBadge} accessibilityLabel="Verified QuestLife Team" style={{ width: 26, height: 23 }} resizeMode="contain" /> : null}</View></View><View style={{ paddingTop: 1 }}><IconButton icon="chevron-back" onPress={onBack} /></View></View></View></GradientBand>
-      <Reanimated.ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} contentContainerStyle={{ ...edgePadding, paddingTop: 12, paddingBottom: 18, gap: 25 }}><View nativeID="web-quest-details" style={{ gap: 25 }}>
-        <View style={{ minHeight: 78, borderRadius: 20, borderWidth: 2, borderColor: T.border, backgroundColor: T.white, flexDirection: "row", alignItems: "center", paddingVertical: 13, boxShadow: `3px 4px 0px ${T.border}` }}><Stat label="Completed" value={String(completedCount)} icon="checkmark-circle" color={actionColor} /><Stat label="Saved" value={String(savedCount)} icon="bookmark" color={actionColor} bordered /><Stat label="Rating" value={reviews?.summary.averageRating ? reviews.summary.averageRating.toFixed(1) : "—"} icon="star" color={T.orange} bordered /></View>
-        <View style={{ gap: 9 }}><Text style={{ color: T.dark, fontFamily: "RubikBlack", fontSize: 21 }}>About this quest</Text><Text style={{ color: T.dark, fontFamily: "Rubik", fontSize: 16, lineHeight: 25 }}>{quest.description}</Text></View>
-        <View style={{ gap: 16, borderRadius: 22, borderWidth: 2, borderColor: `${category.text}55`, backgroundColor: `${category.text}0d`, padding: 18 }}><Text style={{ color: T.dark, fontFamily: "RubikBlack", fontSize: 20 }}>How it works</Text><View style={{ gap: 14 }}>{steps.map((step, index) => <View key={`${index}-${step}`} style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}><View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: actionColor, alignItems: "center", justifyContent: "center", marginTop: 1 }}><Text style={{ color: T.onAccent, fontFamily: "RubikBold", fontSize: 13 }}>{index + 1}</Text></View><Text style={{ flex: 1, color: T.dark, fontFamily: "Rubik", fontSize: 14, lineHeight: 20 }}>{step}</Text></View>)}</View></View>
-      </View></Reanimated.ScrollView>
-      <View style={{ ...edgePadding, paddingTop: 12, paddingBottom: Math.max(insets.bottom + 8, 16), gap: 10, borderTopWidth: 1, borderTopColor: T.border, backgroundColor: T.bg }}><View style={{ flexDirection: "row", gap: 10 }}><QuestAction label="Save Quest" icon={savedAnywhere ? "bookmark" : "bookmark-outline"} color={actionColor} inverse onPress={saveQuest} /><QuestAction label="Challenge friends" icon="share-social-outline" color={actionColor} inverse onPress={() => setShareVisible(true)} /></View>{isActive ? <QuestAction label="View Doing Now Quest" icon="navigate" color={actionColor} fullWidth onPress={() => router.push("/active-quest")} /> : inProgressSession ? <QuestAction label="View In Progress Quest" icon="sparkles" color={actionColor} fullWidth onPress={() => router.push({ pathname: "/in-progress-quest", params: { sessionId: inProgressSession.id } })} /> : <><QuestAction label={starting ? "Starting…" : "Start Quest"} icon="play" color={actionColor} fullWidth disabled={starting} onPress={() => void requestStart()} /></>}</View>
+      {isIOS ? null : <GradientBand color={quest.color} bleedTop bleedTopSpacing={6}><View style={{ ...edgePadding, paddingBottom: 4 }}><View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}><View style={{ flex: 1, minWidth: 0, gap: 6 }}><View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}><QuestHeaderPill label={quest.category} color={category.text} backgroundColor={category.bg} icon={<PartyCategoryIcon category={quest.category} size={13} color={category.text} strokeWidth={2.1} />} /><QuestHeaderPill label={quest.difficulty} color={difficulty.text} backgroundColor={difficulty.bg} icon={<Ionicons name={difficultyIcons[quest.difficulty]} size={13} color={difficulty.text} />} /></View><Text numberOfLines={2} style={{ color: T.dark, fontFamily: "RubikBlack", fontSize: 29, lineHeight: 32 }}>{quest.title}</Text>{creator}</View><View style={{ paddingTop: 1 }}><IconButton icon="chevron-back" onPress={onBack} /></View></View></View></GradientBand>}
+      <Reanimated.ScrollView onScroll={isIOS ? onScroll : undefined} scrollEventThrottle={16} style={{ flex: 1, marginTop: isIOS ? -topPadding : 0 }} showsVerticalScrollIndicator={false} contentContainerStyle={isIOS ? { paddingBottom: 24 } : { ...edgePadding, paddingTop: 12, paddingBottom: 18, gap: 25 }}>
+      {isIOS ? <LinearGradient colors={[`${quest.color}30`, `${quest.color}00`]} style={{ ...edgePadding, paddingTop: topPadding + 10, paddingBottom: 18 }}>
+        <Reveal delay={0}><Reanimated.View style={[{ gap: 8 }, headingStyle]}>
+          <Text accessibilityRole="header" numberOfLines={3} style={{ color: T.dark, fontFamily: "RubikBlack", fontSize: 34, lineHeight: 39, paddingRight: 56, minHeight: 44 }}>{quest.title}</Text>
+          {creator}
+        </Reanimated.View></Reveal>
+      </LinearGradient> : null}
+      <View nativeID="web-quest-details" style={isIOS ? { ...edgePadding, gap: 22 } : { gap: 25 }}>
+        <Reveal delay={40}><View style={{ minHeight: isIOS ? 90 : 78, borderRadius: 20, borderWidth: 2, borderColor: T.border, backgroundColor: T.white, flexDirection: "row", alignItems: "center", paddingVertical: 13, boxShadow: `3px 4px 0px ${T.border}` }}><Stat label="Completed" value={String(completedCount)} icon="checkmark-circle" color={actionColor} /><Stat label="Saved" value={String(savedCount)} icon="bookmark" color={actionColor} bordered /><Stat label="Rating" value={reviews?.summary.averageRating ? reviews.summary.averageRating.toFixed(1) : "—"} icon="star" color={T.orange} bordered /></View></Reveal>
+        <Reveal delay={80}><View style={{ gap: 9 }}><Text style={{ color: T.dark, fontFamily: "RubikBlack", fontSize: isIOS ? 22 : 21 }}>About this quest</Text><Text style={{ color: T.dark, fontFamily: "Rubik", fontSize: isIOS ? 17 : 16, lineHeight: isIOS ? 27 : 25 }}>{quest.description}</Text></View></Reveal>
+        <Reveal delay={120}><View style={{ gap: 16, borderRadius: 22, borderWidth: 2, borderColor: `${category.text}55`, backgroundColor: `${category.text}0d`, padding: isIOS ? 20 : 18 }}><Text style={{ color: T.dark, fontFamily: "RubikBlack", fontSize: isIOS ? 22 : 20 }}>How it works</Text><View style={{ gap: isIOS ? 18 : 14 }}>{steps.map((step, index) => <View key={`${index}-${step}`} style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}><View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: actionColor, alignItems: "center", justifyContent: "center", marginTop: 1 }}><Text style={{ color: T.onAccent, fontFamily: "RubikBold", fontSize: 13 }}>{index + 1}</Text></View><Text style={{ flex: 1, color: T.dark, fontFamily: "Rubik", fontSize: isIOS ? 16 : 14, lineHeight: isIOS ? 24 : 20 }}>{step}</Text></View>)}</View></View></Reveal>
+      </View>
+      </Reanimated.ScrollView>
+      {isIOS ? <>
+        <Reanimated.View pointerEvents="none" accessibilityElementsHidden style={[{ position: "absolute", top: -topPadding, left: 0, right: 0, height: topPadding + 56, paddingTop: topPadding, justifyContent: "center", backgroundColor: T.bg, borderBottomWidth: 1, borderBottomColor: T.border }, barStyle]}>
+          <Reanimated.Text numberOfLines={1} style={[{ color: T.dark, fontFamily: "RubikBlack", fontSize: 18, paddingLeft: edgePadding.paddingLeft, paddingRight: edgePadding.paddingRight + 56 }, barTitleStyle]}>{quest.title}</Reanimated.Text>
+        </Reanimated.View>
+        <View style={{ position: "absolute", top: 6, right: edgePadding.paddingRight }}><IconButton icon="chevron-back" onPress={onBack} /></View>
+      </> : null}
+      <Reveal delay={160}><View style={{ ...edgePadding, paddingTop: 12, paddingBottom: Math.max(insets.bottom + 8, 16), gap: 10, borderTopWidth: 1, borderTopColor: T.border, backgroundColor: T.bg }}><View style={{ flexDirection: "row", gap: 10 }}><QuestAction label="Save Quest" icon={savedAnywhere ? "bookmark" : "bookmark-outline"} color={actionColor} inverse onPress={saveQuest} /><QuestAction label="Challenge friends" icon="share-social-outline" color={actionColor} inverse onPress={() => setShareVisible(true)} /></View>{isActive ? <QuestAction label="View Doing Now Quest" icon="navigate" color={actionColor} fullWidth onPress={() => router.push("/active-quest")} /> : inProgressSession ? <QuestAction label="View In Progress Quest" icon="sparkles" color={actionColor} fullWidth onPress={() => router.push({ pathname: "/in-progress-quest", params: { sessionId: inProgressSession.id } })} /> : <><QuestAction label={starting ? "Starting…" : "Start Quest"} icon="play" color={actionColor} fullWidth disabled={starting} onPress={() => void requestStart()} /></>}</View></Reveal>
     </View>
     <Sheet visible={startEducationVisible} onClose={() => setStartEducationVisible(false)} maxHeight="56%"><View style={{ paddingHorizontal: 24, paddingBottom: 24, gap: 14, alignItems: "center" }}><View style={{ width: 56, height: 56, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: `${actionColor}16` }}><Ionicons name={questMode === "focused" ? "timer-outline" : "sparkles-outline"} size={28} color={actionColor} /></View><Text style={{ color: T.dark, fontFamily: "RubikBlack", fontSize: 24, textAlign: "center" }}>{questMode === "focused" ? "Ready to begin?" : "Add this quest to In progress?"}</Text><Text style={{ color: T.muted, fontFamily: "Rubik", fontSize: 14, lineHeight: 20, textAlign: "center" }}>{questMode === "focused" ? "Your live quest timer will start and you can capture moments as you go." : "No timer will start. This quest will stay with you until you are ready to finish it."}</Text><QuestAction label={questMode === "focused" ? "Start Quest" : "Add to In progress"} icon="play" color={actionColor} fullWidth onPress={() => void confirmStart()} /></View></Sheet>
     <Sheet visible={doingNowBlockVisible} onClose={() => !abandoningCurrentQuest && setDoingNowBlockVisible(false)} maxHeight="54%"><View style={{ paddingHorizontal: 24, paddingBottom: 24, gap: 14, alignItems: "center", width: "100%" }}><Ionicons name="timer-outline" size={32} color={actionColor} /><Text style={{ color: T.dark, fontFamily: "RubikBlack", fontSize: 23, textAlign: "center" }}>You already have an active quest</Text><Text style={{ color: T.muted, fontFamily: "Rubik", fontSize: 14, lineHeight: 20, textAlign: "center" }}>Finish or abandon your current focused quest before starting another.</Text><QuestAction label="Continue current quest" icon="navigate" color={T.blue} fullWidth onPress={continueCurrentQuest} /><QuestAction label={abandoningCurrentQuest ? "Abandoning…" : "Abandon current quest"} icon="trash-outline" color={T.red} inverse fullWidth disabled={abandoningCurrentQuest} onPress={() => void abandonCurrentQuest()} /></View></Sheet>

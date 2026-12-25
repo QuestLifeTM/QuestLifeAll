@@ -2,15 +2,12 @@ import { Pressable } from "@/components/raised-pressable";
 import { useEffect, useState } from "react";
 import { AppState, ScrollView, Text, View } from "react-native";
 import Svg, { Circle, Line, Polyline } from "react-native-svg";
-import { Ionicons } from "@expo/vector-icons";
-import Animated, { FadeIn, ZoomIn, LinearTransition, useSharedValue, useAnimatedStyle, withSequence, withTiming, cancelAnimation } from "react-native-reanimated";
 import { T } from "./theme";
 import { MoodForm } from "./journal-mood-check-in.ios";
 import { QuestNotification, QuestSectionPlaceholder, QuestVideoMoment } from "./quest-activity-ui.ios";
 import { useAuth } from "@/contexts/AuthContext";
 import { useActiveQuest } from "@/contexts/ActiveQuestContext";
 import { useActiveQuestElapsedDuration } from "@/hooks/useElapsedTime";
-import { useReducedMotionPreference } from "@/hooks/useReducedMotionPreference";
 import { availablePrompts, journeyElapsedMs, emptyJourney, type QuestJourney, type JourneyEvent, type QuestPrompt } from "@/services/active-quest/journey-model";
 import { dismissJourneyPrompt } from "@/services/active-quest/local-store.ios";
 import { saveJourneyEvent, syncQuestJourney, fetchCompletedQuestJourney } from "@/services/active-quest/journey.ios";
@@ -55,27 +52,8 @@ export function QuestJourneyVideos({ events, accent = T.blue, recent = false, lo
   </View>;
 }
 
-export function QuestTimelineXpPill({ event, accent }: { event?: JourneyEvent; accent: string }) {
-  if (!event?.xp) return null;
-  return <View style={{ flexShrink: 0, borderRadius: 99, paddingHorizontal: 8, paddingVertical: 5, backgroundColor: `${accent}14`, borderWidth: 1, borderColor: `${accent}30` }}><Text style={{ color: accent, fontFamily: "RubikBold", fontSize: 10 }}>{`+${event.xp} XP`}</Text></View>;
-}
-
-export function QuestJourneyTimelineRow({ event, accent, last = false, imageTransition = 120, horizontal = false, width = 280 }: { event: JourneyEvent; accent: string; last?: boolean; imageTransition?: number; horizontal?: boolean; width?: number }) {
-  const label = event.kind === "video" ? "Quest video" : "Mood check-in";
-  const icon = event.kind === "video" ? "videocam" : "happy-outline";
-  return <View style={horizontal ? { width, gap: 10 } : { flexDirection: "row", alignItems: "stretch", gap: 10, marginHorizontal: 16 }}>
-    <View style={horizontal ? { minHeight: 18, justifyContent: "center" } : { width: 56, alignItems: "flex-end", paddingTop: 12 }}><Text style={{ color: T.muted, fontSize: 11, lineHeight: 15, fontWeight: "900" }}>{new Date(event.capturedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</Text></View>
-    <View style={horizontal ? { height: 18, justifyContent: "center" } : { width: 18, alignItems: "center" }}>{!last && <View style={[{ position: "absolute", backgroundColor: `${accent}26` }, horizontal ? { left: 9, right: -14, height: 2 } : { top: 25, bottom: -28, width: 2 }]} />}<View style={{ width: 18, height: 18, marginTop: horizontal ? 0 : 10, borderRadius: 9, backgroundColor: accent, borderWidth: 3, borderColor: T.bg }} /></View>
-    <View style={{ flex: horizontal ? undefined : 1, overflow: "hidden", borderRadius: 20, padding: 15, gap: 10, backgroundColor: T.white, borderWidth: 1, borderColor: T.border, boxShadow: "0px 3px 10px rgba(61,52,56,0.08)" }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}><View style={{ width: 26, height: 26, borderRadius: 9, alignItems: "center", justifyContent: "center", backgroundColor: `${accent}16` }}><Ionicons name={icon} size={14} color={accent} /></View><Text style={{ flex: 1, color: T.muted, fontFamily: "RubikBold", fontSize: 11, lineHeight: 15, letterSpacing: 0.35, textTransform: "uppercase" }}>{label}</Text><QuestTimelineXpPill event={event} accent={accent} /></View>
-      {event.kind === "video" ? <>{event.body ? <Text style={{ color: T.dark, fontFamily: "Rubik", fontSize: 16, lineHeight: 23 }}>{event.body}</Text> : null}<QuestVideoMoment event={event} accent={accent} imageTransition={imageTransition} /></> : <Text style={{ color: T.dark, fontFamily: "Rubik", fontSize: 16 }}>Feeling {event.mood ? labels[event.mood].toLowerCase() : "checked in"}</Text>}
-    </View>
-  </View>;
-}
-
-export function QuestJourneyPanel({ accent, suppressed, onCapture, placement, motionEnabled = true }: {
+export function QuestJourneyPanel({ accent, suppressed, onCapture }: {
   accent: string; suppressed: boolean; onCapture: (prompt: QuestPrompt) => void;
-  placement?: "below-map" | "overlay"; motionEnabled?: boolean;
 }) {
   const { user } = useAuth();
   const { snapshot } = useActiveQuest();
@@ -92,14 +70,7 @@ export function QuestJourneyPanel({ accent, suppressed, onCapture, placement, mo
   const [error, setError] = useState<string | null>(null);
   if (!snapshot || !user) return null;
   const journey = snapshot.session.journey ?? emptyJourney();
-  const prompts = availablePrompts(elapsed, journey).filter(prompt => {
-    // Standard mood and capture reminders sit below the map.
-    // Named side tasks keep their floating placement.
-    if (prompt.kind === "note" || prompt.responseKind === "note") return false;
-    const belowMap = prompt.kind === "mood"
-      || (prompt.kind === "capture" && (prompt.title ?? "Capture a little moment") === "Capture a little moment");
-    return placement === "below-map" ? belowMap : placement === "overlay" ? !belowMap : true;
-  });
+  const prompts = availablePrompts(elapsed, journey).filter(prompt => prompt.kind !== "note" && prompt.responseKind !== "note");
   const moodPrompt = prompts.find(prompt => prompt.kind === "mood");
   const moodNotificationId = prompts.find(prompt => prompt.kind === "mood")?.id ?? "mood:anytime";
   async function dismiss(id: string) {
@@ -109,11 +80,12 @@ export function QuestJourneyPanel({ accent, suppressed, onCapture, placement, mo
   const showMood = Boolean(moodPrompt);
   const creativePrompts = prompts.filter(prompt => prompt.kind !== "mood");
   if (suppressed || (!showMood && !creativePrompts.length && !error && !moodOpen)) return null;
-  return <View style={{ gap: 12 }}>
-    {showMood && <QuestNotification title="Mood check-in" detail="How are you feeling?" rewardXp={moodPrompt?.xp} icon="happy-outline" accent={accent} onOpen={() => setMoodOpen(true)} onDismiss={() => dismiss(moodNotificationId)} />}
-    {creativePrompts.map(prompt => <SideTaskMotion key={prompt.id} remaining={(prompt.expiresMs ?? Infinity) - elapsed} motionEnabled={motionEnabled}>
-      <QuestNotification title={prompt.title ?? "Capture a little moment"} detail={prompt.description ?? "Photo or video"} rewardXp={prompt.xp} countdown={prompt.expiresMs === undefined ? undefined : `${Math.floor(Math.ceil(Math.max(0, prompt.expiresMs - elapsed) / 1000) / 60)}:${String(Math.ceil(Math.max(0, prompt.expiresMs - elapsed) / 1000) % 60).padStart(2, "0")}`} icon="camera-outline" accent={accent} onOpen={() => onCapture(prompt)} onDismiss={() => dismiss(prompt.id)} />
-    </SideTaskMotion>)}
+  return <View style={{ gap: 22, paddingHorizontal: 4, paddingVertical: 8 }}>
+    <Text accessibilityRole="header" style={{ color: T.dark, fontFamily: "RubikBold", fontSize: 22, lineHeight: 28 }}>Side tasks</Text>
+    <View style={{ gap: 12 }}>
+      {showMood && <QuestNotification title="Mood check-in" detail="How are you feeling?" rewardXp={moodPrompt?.xp} icon="happy-outline" accent={accent} onOpen={() => setMoodOpen(true)} onDismiss={() => dismiss(moodNotificationId)} />}
+      {creativePrompts.map(prompt => <QuestNotification key={prompt.id} title={prompt.title ?? "Capture a little moment"} detail={prompt.description ?? "Photo or video"} rewardXp={prompt.xp} countdown={prompt.expiresMs === undefined ? undefined : `${Math.floor(Math.ceil(Math.max(0, prompt.expiresMs - elapsed) / 1000) / 60)}:${String(Math.ceil(Math.max(0, prompt.expiresMs - elapsed) / 1000) % 60).padStart(2, "0")}`} icon="camera-outline" accent={accent} onOpen={() => onCapture(prompt)} onDismiss={() => dismiss(prompt.id)} />)}
+    </View>
     {error ? <Text accessibilityRole="alert" style={{ color: T.red }}>{error}</Text> : null}
     {moodOpen ? <MoodForm ownerId={user.id} entryDate={toLocalDateKey(new Date())} mood={null} editable saving={false} checkInOnly successXp={moodPrompt?.xp ?? 5} onClose={() => setMoodOpen(false)} onSave={async mood => {
       const elapsedNow = journeyElapsedMs(snapshot.session);
@@ -136,27 +108,4 @@ export function CompletedQuestJourney({ completionId }: { completionId: string }
   if (error) return <Pressable accessibilityRole="button" onPress={() => setRetry(n => n + 1)} style={{ minHeight: 44 }}><Text style={{ color: T.muted }}>Mood journey couldn’t load. Tap to retry.</Text></Pressable>;
   if (!journey.events.length) return null;
   return <View style={{ gap: 16 }}><QuestMoodGraph events={journey.events} /><QuestJourneyVideos events={journey.events} />{journey.events.some(e => e.xp > 0) ? <Text style={{ color: T.muted, fontFamily: "Rubik" }}>+{journey.events.reduce((sum, e) => sum + e.xp, 0)} activity bonus XP earned during this quest</Text> : null}</View>;
-}
-
-function SideTaskMotion({ remaining, animateOnMount = true, motionEnabled = true, children }: { remaining: number; animateOnMount?: boolean; motionEnabled?: boolean; children: React.ReactNode }) {
-  const reduced = useReducedMotionPreference();
-  const rotation = useSharedValue(0);
-  const style = useAnimatedStyle(() => ({ transform: [{ rotate: `${rotation.get()}deg` }] }));
-  const urgent = remaining <= 60000;
-  useEffect(() => {
-    cancelAnimation(rotation);
-    rotation.set(0);
-    if (!motionEnabled) return;
-    let timer: ReturnType<typeof setInterval> | undefined;
-    const refresh = () => {
-      if (timer) clearInterval(timer); cancelAnimation(rotation); rotation.set(0);
-      if (!reduced && AppState.currentState === "active") timer = setInterval(() => {
-        rotation.set(withSequence(withTiming(-1.5, { duration: 90 }), withTiming(1.5, { duration: 120 }), withTiming(-0.7, { duration: 100 }), withTiming(0, { duration: 100 })));
-      }, urgent ? 4000 : 10000);
-    };
-    refresh(); const subscription = AppState.addEventListener("change", refresh);
-    return () => { if (timer) clearInterval(timer); subscription.remove(); cancelAnimation(rotation); };
-  }, [reduced, urgent, rotation, motionEnabled]);
-  if (!motionEnabled) return <View>{children}</View>;
-  return <Animated.View entering={!animateOnMount ? undefined : reduced ? FadeIn.duration(120) : ZoomIn.springify().damping(18).stiffness(180)} layout={reduced ? undefined : LinearTransition.duration(180)} style={style}>{children}</Animated.View>;
 }

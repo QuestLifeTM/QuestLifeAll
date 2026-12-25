@@ -1,4 +1,3 @@
-import { ActivityTimeline, type TimelinePosition } from "@/components/active-quest-timeline.ios";
 import { ActiveQuestMoments } from "@/components/active-quest-moments.ios";
 import { Pressable } from "@/components/raised-pressable";
 import { updateActiveQuestSession } from "@/services/active-quest/local-store.ios";
@@ -74,7 +73,6 @@ export type ActiveQuestOnboardingOptions = {
   forcedTab?: ActiveQuestTab;
   /** A bundled sample image used only by the onboarding tutorial. */
   tutorialMockPhotoUri?: string | null;
-  focusLatestActivity?: boolean;
   forceQuickActionsOpen?: boolean;
 };
 
@@ -496,13 +494,11 @@ function ActiveQuestLoadingSkeleton({ accent }: { accent: string }) {
     <View accessible={false} style={{ height: 184, borderRadius: 24, backgroundColor: `${accent}10`, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: T.border }}><Ionicons name="map-outline" size={32} color={accent} /></View>
     <QuestSectionPlaceholder accent={accent} icon="happy-outline" title="Mood check-in" detail="" loading />
     <QuestMoments photos={[]} events={[]} accent={accent} onManage={() => undefined} onCapture={() => undefined} loading />
-    <View style={{ gap: 11 }}><Text style={{ color: T.dark, fontFamily: "RubikBlack", fontSize: 20 }}>Quest timeline</Text><QuestSectionPlaceholder accent={accent} icon="time-outline" title="Quest timeline" detail="" loading /></View>
   </ScrollView>;
 }
 
 export function ActiveQuestScreen({ preview = false, onboarding, previewQuest, previewRoute, previewElapsedMs }: { preview?: boolean; onboarding?: ActiveQuestOnboardingOptions; previewQuest?: Quest; previewRoute?: ActiveQuestRoutePoint[]; previewElapsedMs?: number }) {
   useThemeKey();
-  const timelinePositions = useRef(new Map<string, TimelinePosition>());
   const reduceMotion = useReducedMotion();
   const router = useRouter();
   const { saveToJournal, nextQuestId } = useLocalSearchParams<{ saveToJournal?: string; nextQuestId?: string }>();
@@ -514,15 +510,6 @@ export function ActiveQuestScreen({ preview = false, onboarding, previewQuest, p
   const { guestSession } = useGuestQuest();
   const { showFeedback } = useAppFeedback();
   const { snapshot, liveLocation, loading: activeQuestLoading, trackingMessage, pause, resume, saveEntry, enableTracking, stopTracking, addPhoto, updateActivity, deleteActivity, deletePhoto, finishLocalQuest } = useActiveQuest();
-  const timelineSessionId = snapshot?.session.sessionId ?? "preview";
-  const timelinePosition = useMemo(() => {
-    let saved = timelinePositions.current.get(timelineSessionId);
-    if (!saved) {
-      saved = { x: 0, y: 0, seen: [], images: new Set<string>() };
-      timelinePositions.current.set(timelineSessionId, saved);
-    }
-    return saved;
-  }, [timelineSessionId]);
   const { getQuest } = useContent();
   const { tab, retainedTabs, request: tabRequest, progress: tabProgress, reduced: reducedTabMotion, setTab, selectTab, onSceneReady } = useActiveQuestTabTransition("entry");
   const [quickActionsOpen, setQuickActionsOpen] = useState(false);
@@ -748,13 +735,6 @@ export function ActiveQuestScreen({ preview = false, onboarding, previewQuest, p
   const renderedSegments = snapshot?.renderSegments ?? (previewRoute?.length ? [{ id: "preview-route", state: "active" as const, points: previewRoute }] : []);
   const previewLocation = previewRoute?.at(-1);
 
-  const openActivityManager = useCallback((activity: ActiveQuestActivity) => {
-    if (activity.kind !== "photo") return;
-    setManagedActivity(activity);
-    setManagedPhoto(activity.photoId ? snapshot?.photos.find((photo) => photo.id === activity.photoId) ?? null : null);
-    setActivityDraft(activity.caption ?? "");
-  }, [snapshot?.photos]);
-
   if (completeVisible && completedQuest && completedRecap) return <LogLoreFlow
     guestMode={completedRecap.guestMode}
     visible
@@ -925,22 +905,13 @@ export function ActiveQuestScreen({ preview = false, onboarding, previewQuest, p
       <ActiveQuestTabScene name="entry" active={tab === "entry"} present={retainedTabs.includes("entry")} progress={tabProgress.entry} request={tabRequest} reduced={reducedTabMotion} onReady={onSceneReady}>
         <QuestInstructions quest={quest} accent={accent} disabled={Boolean(onboarding?.locked)} />
         <View style={{ flex: 1, paddingRight: wideWorkspace ? 344 : 0 }}>
-          <ActivityTimeline
-            key={timelineSessionId}
-            position={timelinePosition}
-            activity={snapshot?.activity ?? []}
-            events={snapshot?.session.journey?.events ?? []}
-            photos={snapshot?.photos ?? []}
-            loading={activeQuestLoading && !snapshot}
-            accent={accent}
-            onManage={openActivityManager}
-            focusLatest={Boolean(onboarding?.focusLatestActivity)}
-            overview={<>
+          <ScrollView style={{ flex: 1 }} directionalLockEnabled contentContainerStyle={{ paddingTop: 16, paddingBottom: Math.max(150, screenInsets.bottom + 124) }}>
+            <View style={{ paddingHorizontal: 16, gap: 14 }}>
               <QuestRouteCard accent={accent} route={renderedRoute} renderSegments={renderedSegments} liveLocation={liveLocation} deviceLocation={deviceLocation ?? (previewLocation ? { latitude: previewLocation.latitude, longitude: previewLocation.longitude } : null)} trackingStatus={snapshot?.session.trackingStatus ?? "idle"} trackingMessage={trackingMessage} distanceMeters={snapshot?.session.distanceMeters ?? 0} showUserLocation={!preview} onEnableTracking={handleEnableRouteRecording} />
-              {!isGuestQuest && !preview && !countdownStep && !photoSavedVisible ? <QuestJourneyPanel motionEnabled={false} placement="below-map" accent={accent} suppressed={takingPhoto || Boolean(managedActivity || managedPhoto) || finishReviewVisible || isStartingQuest} onCapture={prompt => { setCapturePrompt(prompt); setTakingPhoto(true); }} /> : null}
+              {!isGuestQuest && !preview && !countdownStep && !photoSavedVisible ? <QuestJourneyPanel accent={accent} suppressed={takingPhoto || Boolean(managedActivity || managedPhoto) || finishReviewVisible || isStartingQuest} onCapture={prompt => { setCapturePrompt(prompt); setTakingPhoto(true); }} /> : null}
               <QuestMoments imageTransition={0} photos={snapshot?.photos ?? []} events={snapshot?.session.journey?.events ?? []} accent={accent} onManage={openPhotoManager} onCapture={() => void takePhoto()} loading={activeQuestLoading && !snapshot} captureDisabled={takingPhoto || isStartingQuest || !snapshot || Boolean(onboarding?.locked && !onboarding?.allowPhotoCapture)} />
-            </>}
-          />
+            </View>
+          </ScrollView>
         </View>
       </ActiveQuestTabScene>
       <ActiveQuestTabScene name="album" active={tab === "album"} present={retainedTabs.includes("album")} progress={tabProgress.album} request={tabRequest} reduced={reducedTabMotion} onReady={onSceneReady}>
@@ -949,11 +920,6 @@ export function ActiveQuestScreen({ preview = false, onboarding, previewQuest, p
         </View>
       </ActiveQuestTabScene>
     </View>
-    {!isGuestQuest && !preview && !countdownStep && !photoSavedVisible ? <View pointerEvents="box-none" style={{ position: "absolute", zIndex: 10, left: 20, right: 20, bottom: Math.max(screenInsets.bottom + 10, 18) + timerHeight + 16, alignItems: "center" }}>
-      <ScrollView style={{ maxHeight: viewportHeight * 0.36, width: "100%", maxWidth: 420 }} contentContainerStyle={{ padding: 4 }}>
-        <QuestJourneyPanel motionEnabled={tab !== "entry"} placement="overlay" accent={accent} suppressed={takingPhoto || Boolean(managedActivity || managedPhoto) || finishReviewVisible || isStartingQuest} onCapture={prompt => { setCapturePrompt(prompt); setTakingPhoto(true); }} />
-      </ScrollView>
-    </View> : null}
     {!countdownStep && photoSavedVisible ? <QuestNoticePill notice="photo-saved" accent={accent} message={trackingMessage} bottomOffset={Math.max(screenInsets.bottom + 10, 18) + timerHeight + 16} /> : null}
     <QuestMenuBackdrop open={quickActionsOpen} reduced={reducedTabMotion} onClose={() => setQuickActionsOpen(false)} />
     <FloatingQuestControls open={quickActionsOpen} accent={accent} duration={duration} paused={paused} takingPhoto={takingPhoto} bottomInset={screenInsets.bottom} onTakePhoto={() => void takePhoto()} onFinish={openFinishReview} onTogglePaused={togglePaused} locked={Boolean(onboarding?.locked)} forcedOpen={Boolean(onboarding?.forceQuickActionsOpen) || onboarding?.allowPhotoCapture} allowQuickActions={Boolean(onboarding?.allowQuickActions)} allowPhotoCapture={Boolean(onboarding?.allowPhotoCapture)} showQuickActionsWhenPaused={Boolean(onboarding?.showQuickActionsWhenPaused)} onQuickActionsOpened={onboarding?.onQuickActionsOpened} onOpenChange={setQuickActionsOpen} onTimerHeightChange={setTimerHeight} />

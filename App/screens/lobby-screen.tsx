@@ -2,7 +2,7 @@ import { Pressable } from "@/components/raised-pressable";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { PropsWithChildren, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Animated, Easing, StyleProp, StyleSheet, Text, TextStyle, View, useWindowDimensions } from "react-native";
+import { Alert, Animated, Easing, Platform, StyleProp, StyleSheet, Text, TextStyle, View, useWindowDimensions } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
 import { getLobbyLayout, lobbyDesign, resolveLobbyStates } from "@/components/lobby-design";
@@ -375,7 +375,7 @@ function ActiveQuestCard({
             <View style={styles.statDivider} />
             <View style={styles.activeStatCell}><View style={styles.rewardIconWrap}><RewardIcon /></View><View style={styles.statCopy}><Text style={[styles.statLabel, styles.rewardLabel]}>Reward</Text><Text style={styles.statValue}>+{activeQuest.xp} XP</Text></View></View>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel={`View active quest: ${activeQuest.title}`} onPress={() => { haptic(); onView(); }} style={({ pressed }) => [styles.activePrimaryButton, pressed ? styles.pressed : null]}><Ionicons name="navigate" size={18} color={T.onBlueButton} /><Text style={styles.activePrimaryText}>View Active Quest</Text><Ionicons name="arrow-forward" size={18} color={T.onBlueButton} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={`View active quest: ${activeQuest.title}`} onPress={() => { haptic(); onView(); }} style={({ pressed }) => [styles.activePrimaryButton, Platform.OS === "ios" ? { backgroundColor: category.text, boxShadow: T.isDark ? `0px 10px 18px ${category.text}24` : undefined } : null, pressed ? styles.pressed : null]}><Ionicons name="navigate" size={18} color={T.onBlueButton} /><Text style={styles.activePrimaryText}>View Active Quest</Text><Ionicons name="arrow-forward" size={18} color={T.onBlueButton} /></Pressable>
         </View>
       </View>
     </LobbyReveal>
