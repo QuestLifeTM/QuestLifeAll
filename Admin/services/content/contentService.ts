@@ -704,21 +704,24 @@ export async function upsertQuest(input: QuestFormInput & { id?: string }) {
     ...(input.id ? {} : { created_by: userData.user?.id ?? null }),
   };
 
-  const write = (body: typeof payload | Omit<typeof payload, "quest_mode">) => {
+  const write = (body: Partial<typeof payload>) => {
     const query = input.id
       ? supabase.from("quests").update(body).eq("id", input.id)
       : supabase.from("quests").insert(body);
     return query.select("*").single<QuestRow>();
   };
 
-  let { data, error } = await write(payload);
-
-  // The Admin app can be deployed before its development or production
-  // database receives the quest-state migration. In that short window, keep
-  // publishing/editing existing quests working and let them default to focused.
-  if (error && /quest_mode|PGRST204|column .* does not exist/i.test(error.message)) {
-    const { quest_mode: _questMode, ...legacyPayload } = payload;
-    ({ data, error } = await write(legacyPayload));
+  // The Admin app can be deployed before a database receives the newest quest
+  // columns. Drop any optional column the database reports as missing and retry,
+  // so saves keep working while the migrations catch up.
+  const optionalColumns = ["quest_mode", "personalization"] as const;
+  let body: Partial<typeof payload> = { ...payload };
+  let { data, error } = await write(body);
+  for (const column of optionalColumns) {
+    if (!error || !new RegExp(`\\b${column}\\b.*(does not exist|schema cache)|(does not exist|schema cache).*\\b${column}\\b`, "i").test(error.message)) continue;
+    const { [column]: _dropped, ...rest } = body;
+    body = rest;
+    ({ data, error } = await write(body));
   }
 
   if (error) throw error;

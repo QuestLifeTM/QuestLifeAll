@@ -100,6 +100,14 @@ const ADMIN_SIDEBAR_COLLAPSED_STORAGE_KEY = "questlife-admin-sidebar-collapsed";
 let adminThemeMemory: Mode = "dark";
 let adminSidebarCollapsedMemory = false;
 
+function errorMessageFrom(error: unknown): string | null {
+  if (error instanceof Error) return error.message;
+  if (error && typeof error === "object" && "message" in error && typeof error.message === "string" && error.message) {
+    return error.message;
+  }
+  return null;
+}
+
 function isMode(value: string | null): value is Mode {
   return value === "dark" || value === "light";
 }
@@ -1205,7 +1213,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
       setMessage(success);
       return true;
     } catch (nextError) {
-      setError(nextError instanceof Error ? nextError.message : "Unable to save quest.");
+      setError(errorMessageFrom(nextError) ?? "Unable to save quest.");
       return false;
     } finally {
       setLoadingFeaturedBatch(false);
