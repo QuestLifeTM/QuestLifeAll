@@ -71,6 +71,6 @@ const styles = StyleSheet.create({
     width: 240,
     height: 240,
     borderRadius: 120,
-    backgroundColor: "rgba(184,171,245,0.03)"
+    backgroundColor: "rgba(171,206,245,0.03)"
   }
 });

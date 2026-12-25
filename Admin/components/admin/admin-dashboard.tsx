@@ -154,13 +154,13 @@ function saveAdminSidebarCollapsedPreference(nextValue: boolean) {
 }
 
 const nova = {
-  blue: "#A899E7",
-  blueSoft: "#EDE9F8",
+  blue: "#99BDE7",
+  blueSoft: "#E9F0F8",
   green: "#22c55e",
   greenText: "#49C99B",
   orange: "#D9AA70",
   red: "#F07882",
-  violet: "#B8ABF5",
+  violet: "#ABCEF5",
 };
 
 type Theme = (typeof themes)[Mode];
@@ -692,7 +692,7 @@ function QuestRow({
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <Text numberOfLines={compact ? 2 : 1} style={{ flexShrink: 1, color: t.text, fontSize: 16, fontWeight: "600" }}>{quest.title}</Text>
           {featuredDate ? (
-            <View style={{ borderRadius: 999, backgroundColor: "rgba(168,85,247,0.14)", paddingHorizontal: 8, paddingVertical: 3 }}>
+            <View style={{ borderRadius: 999, backgroundColor: "rgba(85,161,247,0.14)", paddingHorizontal: 8, paddingVertical: 3 }}>
               <Text style={{ color: nova.violet, fontSize: 10, fontWeight: "600" }}>Featured {featuredDate}</Text>
             </View>
           ) : null}

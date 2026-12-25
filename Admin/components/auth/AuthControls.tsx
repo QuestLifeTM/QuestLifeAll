@@ -70,7 +70,7 @@ export function PrimaryButton({ title, onPress, disabled, loading }: PrimaryButt
         disabled || loading ? styles.disabled : null
       ]}
     >
-      {loading ? <ActivityIndicator color="#17131F" /> : null}
+      {loading ? <ActivityIndicator color="#13191F" /> : null}
       <Text style={styles.primaryLabel}>{title}</Text>
     </Pressable>
   );
@@ -213,7 +213,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4
   },
   primaryLabel: {
-    color: "#17131F",
+    color: "#13191F",
     fontSize: 15,
     fontWeight: "600",
     letterSpacing: 0
