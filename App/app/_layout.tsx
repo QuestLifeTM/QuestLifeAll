@@ -142,7 +142,7 @@ function AppLayout() {
         <Stack.Screen name="auth/callback" />
         <Stack.Screen name="onboarding/understanding" options={{ animation: "none", contentStyle: { backgroundColor: "#101510" } }} />
         <Stack.Screen name="reset-password" />
-        <Stack.Screen name="quest/[id]" options={{ presentation: "card" }} />
+        <Stack.Screen name="quest/[id]" options={{ presentation: "card", animation: Platform.OS === "ios" ? "fade_from_bottom" : undefined }} />
         <Stack.Screen name="active-quest" options={{ presentation: "card", animation: Platform.OS === "ios" ? "none" : undefined }} />
         <Stack.Screen name="share-adventure" options={{ presentation: "card", animation: "slide_from_right" }} />
         <Stack.Screen name="memory/[completionId]" options={{ presentation: "card" }} />
