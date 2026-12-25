@@ -19,6 +19,7 @@ import { signOut } from "@/services/auth/authService";
 import {
   deleteAdventurePack,
   deactivateAppAnnouncement,
+  archivePublishedQuests,
   deleteAdminNotifications,
   deleteQuest,
   fetchAdminNotifications,
@@ -458,13 +459,17 @@ function QuestStatCard({
 function QuestRow({
   compact,
   onPress,
+  onToggleSelect,
   quest,
+  selected,
   t,
   featuredDate,
 }: {
   compact: boolean;
   onPress: () => void;
+  onToggleSelect?: () => void;
   quest: Quest;
+  selected?: boolean;
   t: Theme;
   featuredDate?: string | null;
 }) {
@@ -485,6 +490,18 @@ function QuestRow({
         paddingVertical: 16,
       })}
     >
+      {onToggleSelect ? (
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityLabel={`Select ${quest.title}`}
+          accessibilityState={{ checked: !!selected }}
+          onPress={onToggleSelect}
+          hitSlop={8}
+          style={{ width: 28, height: 28, alignItems: "center", justifyContent: "center" }}
+        >
+          <Ionicons name={selected ? "checkbox" : "square-outline"} size={20} color={selected ? nova.blue : t.muted} />
+        </Pressable>
+      ) : null}
       <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: quest.color }} />
       <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -900,6 +917,10 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
   const [draftAdminPermissions, setDraftAdminPermissions] = useState<AdminPermission[]>([]);
   const [selectedReviewQuestId, setSelectedReviewQuestId] = useState<string | null>(null);
   const [selectedNotificationIds, setSelectedNotificationIds] = useState<string[]>([]);
+  const [selectedQuestIds, setSelectedQuestIds] = useState<string[]>([]);
+  useEffect(() => {
+    setSelectedQuestIds([]);
+  }, [view]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => readAdminSidebarCollapsedPreference());
   const [dailyQuestLimitEnabled, setDailyQuestLimitEnabledState] = useState(true);
   const [updatingDailyQuestLimit, setUpdatingDailyQuestLimit] = useState(false);
@@ -1710,6 +1731,51 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
     );
   }
 
+  function toggleQuestSelection(id: string) {
+    setSelectedQuestIds((current) =>
+      current.includes(id) ? current.filter((selectedId) => selectedId !== id) : [...current, id],
+    );
+  }
+
+  function toggleAllVisibleQuests() {
+    const visibleIds = visibleQuests.map((quest) => quest.id);
+    const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedQuestIds.includes(id));
+    setSelectedQuestIds(allVisibleSelected ? [] : visibleIds);
+  }
+
+  function archiveSelectedQuests() {
+    const ids = selectedQuestIds.filter((id) => visibleQuests.some((quest) => quest.id === id));
+    if (!ids.length) return;
+
+    alert(
+      "Archive selected quests?",
+      `This will archive ${ids.length} published quest${ids.length === 1 ? "" : "s"}. They will be hidden from the app until restored.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Archive",
+          style: "destructive",
+          onPress: async () => {
+            setSaving(true);
+            setError(null);
+            setMessage(null);
+            try {
+              const archived = await archivePublishedQuests(ids);
+              setSelectedQuestIds([]);
+              await loadAdminContent();
+              await refreshMobileContent();
+              setMessage(`Archived ${archived} quest${archived === 1 ? "" : "s"}.`);
+            } catch (nextError) {
+              setError(errorMessageFrom(nextError) ?? "Unable to archive selected quests.");
+            } finally {
+              setSaving(false);
+            }
+          },
+        },
+      ],
+    );
+  }
+
   function toggleAllNotifications() {
     setSelectedNotificationIds(allNotificationsSelected ? [] : notifications.map((notification) => notification.id));
   }
@@ -2207,8 +2273,37 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                         <Text style={{ flex: 1, color: t.faint, fontSize: 12 }}>Quest</Text>
                         {[{ label: "Category", width: 160 }, { label: "Reward / duration", width: 130 }, { label: "Difficulty / author", width: 130 }, { label: "Status", width: 144 }].map(col => <Text key={col.label} style={{ width: col.width, color: t.faint, fontSize: 12 }}>{col.label}</Text>)}
                       </View> : null}
+                      {view === "published" && visibleQuests.length ? (() => {
+                        const selectedVisibleCount = visibleQuests.filter((quest) => selectedQuestIds.includes(quest.id)).length;
+                        const allVisibleSelected = selectedVisibleCount === visibleQuests.length;
+                        return (
+                          <View style={{ flexDirection: compact ? "column" : "row", alignItems: compact ? "stretch" : "center", justifyContent: "space-between", gap: 12, paddingHorizontal: 24, paddingVertical: 14, borderTopWidth: 1, borderTopColor: t.border, backgroundColor: t.cardAlt }}>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                              <Pressable
+                                accessibilityRole="button"
+                                onPress={toggleAllVisibleQuests}
+                                style={{ minHeight: 40, borderRadius: 8, borderWidth: 1, borderColor: allVisibleSelected ? nova.blue : t.border, backgroundColor: allVisibleSelected ? t.active : t.card, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12 }}
+                              >
+                                <Ionicons name={allVisibleSelected ? "checkbox" : "square-outline"} size={18} color={allVisibleSelected ? nova.blue : t.muted} />
+                                <Text style={{ color: allVisibleSelected ? t.activeText : t.text, fontSize: 13, fontWeight: "600" }}>{allVisibleSelected ? "Clear" : "Select all"}</Text>
+                              </Pressable>
+                              <Text style={{ color: t.muted, fontSize: 13, fontWeight: "600" }}>{selectedVisibleCount} selected</Text>
+                            </View>
+                            <ActionButton disabled={saving || selectedVisibleCount === 0} icon="archive-outline" label={saving ? "Archiving..." : `Archive ${selectedVisibleCount || ""}`.trim()} onPress={archiveSelectedQuests} t={t} />
+                          </View>
+                        );
+                      })() : null}
                       {visibleQuests.length ? visibleQuests.map((quest) => (
-                        <QuestRow compact={compact} key={quest.id} quest={quest} t={t} featuredDate={featuredDatesByQuest[quest.id]} onPress={() => router.push(`/admin/quest/${quest.id}`)} />
+                        <QuestRow
+                          compact={compact}
+                          key={quest.id}
+                          onPress={() => router.push(`/admin/quest/${quest.id}`)}
+                          onToggleSelect={view === "published" ? () => toggleQuestSelection(quest.id) : undefined}
+                          quest={quest}
+                          selected={selectedQuestIds.includes(quest.id)}
+                          t={t}
+                          featuredDate={featuredDatesByQuest[quest.id]}
+                        />
                       )) : (
                         <View style={{ padding: 24 }}>
                           <EmptyPanel icon="search-outline" title="No quests found" body="Try another category or status filter." t={t} />
