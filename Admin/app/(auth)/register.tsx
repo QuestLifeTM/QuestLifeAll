@@ -1,8 +1,9 @@
+import { useFeedback } from "@/components/Feedback";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { router } from "expo-router";
 import { useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
-import { Alert, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import {
   AppleIcon,
@@ -27,6 +28,7 @@ import { getAuthErrorMessage } from "@/utils/authErrors";
 import { RegisterForm, registerSchema } from "@/validation/authSchemas";
 
 export default function RegisterScreen() {
+  const { alert } = useFeedback();
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -55,7 +57,7 @@ export default function RegisterScreen() {
       });
     } catch (error) {
       if (error instanceof AccountAlreadyExistsError) {
-        Alert.alert(
+        alert(
           "Account already exists",
           "This email is already signed up. Log in if you confirmed it, or send a new confirmation email if you have not verified it yet.",
           [
@@ -76,7 +78,7 @@ export default function RegisterScreen() {
         return;
       }
 
-      Alert.alert("Sign up failed", getAuthErrorMessage(error));
+      alert("Sign up failed", getAuthErrorMessage(error));
     } finally {
       setLoading(false);
     }
@@ -91,14 +93,14 @@ export default function RegisterScreen() {
         params: { email },
       });
     } catch (error) {
-      Alert.alert("Confirmation failed", getAuthErrorMessage(error));
+      alert("Confirmation failed", getAuthErrorMessage(error));
     } finally {
       setLoading(false);
     }
   }
 
   function showOAuthSetup() {
-    Alert.alert(
+    alert(
       "Provider setup required",
       "Google and Apple sign in require provider credentials in Supabase before they can be enabled safely.",
     );
@@ -107,7 +109,7 @@ export default function RegisterScreen() {
   return (
     <AuthScaffold>
       <BackButton onPress={() => router.replace("/(auth)/login")} />
-      <AuthTitle>{"Let's get\nStarted"}</AuthTitle>
+      <AuthTitle>{"Create your account"}</AuthTitle>
 
       <View style={styles.form}>
         <Controller
@@ -121,7 +123,7 @@ export default function RegisterScreen() {
               keyboardType="email-address"
               onBlur={onBlur}
               onChangeText={onChange}
-              placeholder="Email id"
+              placeholder="Email address"
               textContentType="emailAddress"
               value={value}
             />

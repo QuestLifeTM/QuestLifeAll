@@ -10,13 +10,16 @@ import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { ContentProvider } from "@/contexts/ContentContext";
 import { initializeSentry, Sentry } from "@/lib/sentry";
 
+import { FeedbackProvider } from "@/components/Feedback";
+import { WebPolish } from "@/components/WebPolish";
+
 initializeSentry("admin");
 
 function RootLayout() {
   return (
     <AuthProvider>
       <ContentProvider>
-        <AdminAppLayout />
+        <FeedbackProvider><WebPolish /><AdminAppLayout /></FeedbackProvider>
       </ContentProvider>
     </AuthProvider>
   );
@@ -71,7 +74,7 @@ function AdminAppLayout() {
 
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: T.bg }}>
-      <StatusBar style="dark" />
+      <StatusBar style="light" />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: T.bg } }}>
         <Stack.Screen name="index" />
         <Stack.Screen name="(auth)" />

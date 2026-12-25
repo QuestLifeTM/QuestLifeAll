@@ -1,8 +1,9 @@
+import { useFeedback } from "@/components/Feedback";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { router } from "expo-router";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
-import { Alert, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import {
   AuthInput,
@@ -19,6 +20,7 @@ import {
 } from "@/validation/authSchemas";
 
 export default function ForgotPasswordScreen() {
+  const { alert } = useFeedback();
   const [loading, setLoading] = useState(false);
   const {
     control,
@@ -36,13 +38,13 @@ export default function ForgotPasswordScreen() {
     try {
       setLoading(true);
       await sendPasswordReset(values.email);
-      Alert.alert(
+      alert(
         "Check your email",
         "We sent a password reset link to your email address.",
         [{ text: "OK", onPress: () => router.replace("/(auth)/login") }],
       );
     } catch (resetError) {
-      Alert.alert("Reset failed", getAuthErrorMessage(resetError));
+      alert("Reset failed", getAuthErrorMessage(resetError));
     } finally {
       setLoading(false);
     }
@@ -52,7 +54,7 @@ export default function ForgotPasswordScreen() {
     <AuthScaffold>
       <BackButton onPress={() => router.replace("/(auth)/login")} />
       <AuthTitle subtitle="Enter your email address">
-        {"Forget\nPassword?"}
+        {"Reset your password"}
       </AuthTitle>
 
       <View style={styles.form}>

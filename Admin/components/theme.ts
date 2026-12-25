@@ -1,39 +1,31 @@
 import { questCategoryColors } from "@/types/content";
 
+export const adminThemes = {
+  dark: {
+    mode: "dark" as const, page: "#090A0B", shell: "#0D0E10", sidebar: "#0D0E10",
+    card: "#131517", cardAlt: "#1A1D20", input: "#101214", text: "#F3F4F6",
+    muted: "#A4ABB5", faint: "#929AA6", border: "#292D32", active: "#24232B",
+    activeText: "#D8D0FA", accent: "#B8ABF5", onAccent: "#17131F", shadow: "none",
+  },
+  light: {
+    mode: "light" as const, page: "#F5F5F7", shell: "#FFFFFF", sidebar: "#FAFAFB",
+    card: "#FFFFFF", cardAlt: "#F0F1F4", input: "#FAFAFB", text: "#191B20",
+    muted: "#565E6B", faint: "#626B78", border: "#D6D9DF", active: "#EDE9F8",
+    activeText: "#5B428B", accent: "#684B9D", onAccent: "#FFFFFF", shadow: "none",
+  },
+};
+export type AdminTheme = (typeof adminThemes)[keyof typeof adminThemes];
+export const spacing = { xs: 4, sm: 8, md: 16, lg: 24, xl: 32, xxl: 48 };
+export const motion = { fast: 120, enter: 220, exit: 140 };
 export const T = {
-  bg: "#fffcf5",
-  dark: "#3d3438",
-  muted: "#8a8186",
-  blue: "#4da8ff",
-  cyan: "#00bbf9",
-  border: "#e8dfd5",
-  pill: "#fceff6",
-  yellow: "#fee440",
-  green: "#27ae60",
-  orange: "#f39c12",
-  red: "#e17055",
-  pink: "#fd79a8",
-  purple: "#a29bfe",
-  teal: "#00cec9",
-  white: "#ffffff"
+  bg: adminThemes.dark.page, dark: adminThemes.dark.text, muted: adminThemes.dark.muted,
+  surface: adminThemes.dark.card, input: adminThemes.dark.input, blue: "#B8ABF5", cyan: "#75C9DB",
+  border: adminThemes.dark.border, pill: "#24232B", yellow: "#E6C881", green: "#49C99B",
+  orange: "#E8B477", red: "#F07882", pink: "#DE9CC7", purple: "#B8ABF5", teal: "#70CDBF", white: "#FFFFFF",
 } as const;
-
-export const radius = {
-  sm: 14,
-  md: 20,
-  lg: 24,
-  xl: 28,
-  sheet: 32
-};
-
-export const font = {
-  heading: "System",
-  body: "System"
-};
-
-export const shadow = {
-  boxShadow: `4px 4px 0px ${T.border}`
-};
+export const radius = { sm: 8, md: 10, lg: 12, xl: 16, sheet: 20 };
+export const font = { heading: "System", body: "System" };
+export const shadow = { boxShadow: "none" };
 
 export type Difficulty = "EASY" | "MEDIUM" | "HARD" | "FORMIDABLE";
 

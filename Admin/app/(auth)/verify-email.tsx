@@ -1,6 +1,7 @@
+import { useFeedback } from "@/components/Feedback";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { BackButton, PrimaryButton } from "@/components/auth/AuthControls";
 import { AuthTitle } from "@/components/auth/AuthText";
@@ -12,6 +13,7 @@ import { getAuthErrorMessage } from "@/utils/authErrors";
 const RESEND_SECONDS = 60;
 
 export default function VerifyEmailScreen() {
+  const { alert } = useFeedback();
   const params = useLocalSearchParams<{ email?: string }>();
   const email = useMemo(() => String(params.email ?? ""), [params.email]);
   const [resending, setResending] = useState(false);
@@ -34,12 +36,12 @@ export default function VerifyEmailScreen() {
       setResending(true);
       await resendSignupConfirmationLink(email);
       setSecondsLeft(RESEND_SECONDS);
-      Alert.alert(
+      alert(
         "Confirmation email sent",
         "Open the confirmation link on this device to finish signing up.",
       );
     } catch (error) {
-      Alert.alert("Resend failed", getAuthErrorMessage(error));
+      alert("Resend failed", getAuthErrorMessage(error));
     } finally {
       setResending(false);
     }
@@ -50,7 +52,7 @@ export default function VerifyEmailScreen() {
       <AuthScaffold>
         <BackButton onPress={() => router.replace("/(auth)/register")} />
         <AuthTitle subtitle="Please register again to request a new confirmation email.">
-          {"Missing\nEmail"}
+          {"Email address missing"}
         </AuthTitle>
         <PrimaryButton
           onPress={() => router.replace("/(auth)/register")}
@@ -64,7 +66,7 @@ export default function VerifyEmailScreen() {
     <AuthScaffold>
       <BackButton onPress={() => router.replace("/(auth)/register")} />
       <AuthTitle subtitle={`Open the confirmation link sent to\n${email}`}>
-        {"Verify\nEmail"}
+        {"Check your inbox"}
       </AuthTitle>
 
       <View style={styles.form}>
