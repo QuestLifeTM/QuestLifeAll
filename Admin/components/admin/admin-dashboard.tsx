@@ -1146,7 +1146,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
     if (!membership || !canManageAdmins || !isSupabaseConfigured) return;
 
     const channel = supabase
-      .channel(`admin-invites-${membership.userId}`)
+      .channel(`admin-invites-${membership.userId}-${Math.random().toString(36).slice(2)}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "admin_invites" }, () => {
         Promise.all([listAdminInvites(), listAdminProfiles()])
           .then(([invites, profiles]) => {
