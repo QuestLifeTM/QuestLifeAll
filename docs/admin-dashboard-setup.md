@@ -82,7 +82,7 @@ The fifth migration adds the super-admin/admin permission model:
 - `admin_memberships.permissions`
 - `admin_invites`
 - `admin_notifications`
-- email-first admin login RPCs
+- email-first admin login RPCs (retired; login now asks for email and password together)
 - draft deletion policy for admins
 - server-side guards so only the super admin can publish or archive quests
 
@@ -125,7 +125,27 @@ After this, log in with the same account and open:
 http://localhost:8081/admin/quests
 ```
 
-From there, use `/admin/admins` to invite other admins by email and choose their permissions. Invited users become regular admins only. The super admin account is seeded manually in Supabase and is not granted from the dashboard. Invited admins enter their email first on the admin login page; if their invite is pending, the dashboard asks them to create a password.
+From there, use `/admin/admins` to invite other admins by email and choose their permissions. Invited users become regular admins only. The super admin account is seeded manually in Supabase and is not granted from the dashboard.
+
+### How invitations work
+
+1. A super admin enters an email and permissions, and receives a one-time code to share. The code is stored only as a hash, so it cannot be shown again. **New code** replaces it and keeps the person's progress.
+2. The invited person opens `/invite`, enters the email and code, then confirms a second code sent to that email address.
+3. They set a password (or confirm their current one if they already use the QuestLife app), then enter their name and username.
+4. Finishing creates the `admin_memberships` row. Until then they have no admin access, whatever URL or API they call. Progress is saved after every step.
+
+`admin_invites.status` is only `pending`, `accepted` or `revoked`. The current step and expiry are worked out from the timestamps on the row.
+
+### What it needs
+
+| Piece | Where |
+| --- | --- |
+| `20261225183000_admin_invitation_codes.sql` | Apply before deploying the functions or the site |
+| `admin-auth` and `admin-onboarding` | Supabase Edge Functions |
+| `RESEND_API_KEY` and `EMAIL_FROM` | Edge Function secrets. `EMAIL_FROM` must use a domain verified in Resend |
+| `20261225183100_retire_admin_email_lookup.sql` | Apply last, once the new admin site is live |
+
+`admin-onboarding` sends its own emails and does not use the Auth email hook, so the mobile app's emails are unaffected.
 
 ## Publishing Rules
 

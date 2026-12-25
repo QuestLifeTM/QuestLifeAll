@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { ComponentProps, ReactNode } from "react";
+import { ComponentProps, ReactNode, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -22,10 +22,12 @@ type AuthInputProps = TextInputProps & {
 };
 
 export function AuthInput({ icon, error, label, rightElement, style, ...props }: AuthInputProps) {
+  const [focused, setFocused] = useState(false);
+  const inputLabel = label ?? props.placeholder;
   return (
     <View style={styles.inputWrap}>
-      {label ? <Text style={styles.label}>{label}</Text> : null}
-      <View style={[styles.inputShell, error ? styles.inputError : null]}>
+      {inputLabel ? <Text style={styles.label}>{inputLabel}</Text> : null}
+      <View style={[styles.inputShell, focused ? { borderColor: T.blue } : null, error ? styles.inputError : null]}>
         <Ionicons name={icon} size={17} color={error ? T.red : T.muted} />
         <TextInput
           placeholderTextColor={T.muted}
@@ -34,6 +36,9 @@ export function AuthInput({ icon, error, label, rightElement, style, ...props }:
           autoCorrect={false}
           style={[styles.input, style]}
           {...props}
+          accessibilityLabel={props.accessibilityLabel ?? inputLabel}
+          onFocus={event => { setFocused(true); props.onFocus?.(event); }}
+          onBlur={event => { setFocused(false); props.onBlur?.(event); }}
         />
         {rightElement ? <View style={styles.right}>{rightElement}</View> : null}
       </View>
@@ -53,6 +58,7 @@ export function PrimaryButton({ title, onPress, disabled, loading }: PrimaryButt
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityState={{ disabled: !!(disabled || loading), busy: !!loading }}
       disabled={disabled || loading}
       onPress={() => {
         haptic();
@@ -64,7 +70,7 @@ export function PrimaryButton({ title, onPress, disabled, loading }: PrimaryButt
         disabled || loading ? styles.disabled : null
       ]}
     >
-      {loading ? <ActivityIndicator color={T.white} /> : null}
+      {loading ? <ActivityIndicator color="#13191F" /> : null}
       <Text style={styles.primaryLabel}>{title}</Text>
     </Pressable>
   );
@@ -131,6 +137,7 @@ export function PasswordToggle({ visible, onPress }: { visible: boolean; onPress
       accessibilityLabel={visible ? "Hide password" : "Show password"}
       accessibilityRole="button"
       hitSlop={8}
+      style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
       onPress={() => {
         haptic();
         onPress();
@@ -160,9 +167,9 @@ const styles = StyleSheet.create({
   inputShell: {
     minHeight: 54,
     borderRadius: radius.md,
-    borderWidth: 2,
+    borderWidth: 1,
     borderColor: T.border,
-    backgroundColor: T.white,
+    backgroundColor: T.input,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
@@ -177,22 +184,22 @@ const styles = StyleSheet.create({
     flex: 1,
     color: T.dark,
     fontSize: 15,
-    fontWeight: "700",
+    fontWeight: "400",
     minHeight: 50
   },
   right: {
-    width: 26,
+    width: 44,
     alignItems: "center"
   },
   error: {
     color: T.red,
     fontSize: 12,
-    fontWeight: "800",
+    fontWeight: "600",
     paddingHorizontal: 4
   },
   primaryButton: {
     minHeight: 54,
-    borderRadius: 999,
+    borderRadius: 8,
     backgroundColor: T.blue,
     alignItems: "center",
     justifyContent: "center",
@@ -202,21 +209,21 @@ const styles = StyleSheet.create({
   label: {
     color: T.dark,
     fontSize: 12,
-    fontWeight: "900",
+    fontWeight: "600",
     paddingHorizontal: 4
   },
   primaryLabel: {
-    color: T.white,
+    color: "#13191F",
     fontSize: 15,
-    fontWeight: "900",
+    fontWeight: "600",
     letterSpacing: 0
   },
   outlineButton: {
     minHeight: 52,
     borderRadius: radius.md,
-    borderWidth: 2,
+    borderWidth: 1,
     borderColor: T.border,
-    backgroundColor: T.white,
+    backgroundColor: T.input,
     alignItems: "center",
     justifyContent: "center",
     flexDirection: "row",
@@ -225,13 +232,13 @@ const styles = StyleSheet.create({
   outlineLabel: {
     color: T.dark,
     fontSize: 14,
-    fontWeight: "900"
+    fontWeight: "600"
   },
   disabled: {
     opacity: 0.58
   },
   pressed: {
-    transform: [{ scale: 0.97 }]
+    opacity: 0.78
   },
   backButton: {
     alignSelf: "flex-start",
@@ -243,7 +250,7 @@ const styles = StyleSheet.create({
   backLabel: {
     color: T.dark,
     fontSize: 14,
-    fontWeight: "800"
+    fontWeight: "600"
   },
   divider: {
     alignItems: "center",
@@ -258,13 +265,13 @@ const styles = StyleSheet.create({
   dividerText: {
     color: T.muted,
     fontSize: 12,
-    fontWeight: "800"
+    fontWeight: "600"
   },
   googleIcon: {
     width: 20,
     height: 20,
     borderRadius: 10,
-    backgroundColor: T.white,
+    backgroundColor: T.input,
     borderWidth: 1,
     borderColor: T.border,
     alignItems: "center",
@@ -273,6 +280,6 @@ const styles = StyleSheet.create({
   googleG: {
     color: "#4285F4",
     fontSize: 13,
-    fontWeight: "900"
+    fontWeight: "600"
   }
 });

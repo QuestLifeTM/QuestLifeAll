@@ -9,26 +9,11 @@ const email = z
 
 const password = z
   .string()
-  .min(8, "Password must be at least 8 characters.")
+  .min(12, "Password must be at least 12 characters.")
   .regex(/[a-z]/, "Password needs a lowercase letter.")
   .regex(/[A-Z]/, "Password needs an uppercase letter.")
-  .regex(/\d/, "Password needs a number.");
-
-export const loginSchema = z.object({
-  email,
-  password: z.string().min(1, "Password is required."),
-});
-
-export const registerSchema = z
-  .object({
-    confirmPassword: z.string().min(1, "Confirm your password."),
-    email,
-    password,
-  })
-  .refine((value) => value.password === value.confirmPassword, {
-    message: "Passwords do not match.",
-    path: ["confirmPassword"],
-  });
+  .regex(/\d/, "Password needs a number.")
+  .regex(/[^A-Za-z0-9]/, "Password needs a special character.");
 
 export const forgotPasswordSchema = z.object({
   email,
@@ -45,6 +30,4 @@ export const resetPasswordSchema = z
   });
 
 export type ForgotPasswordForm = z.infer<typeof forgotPasswordSchema>;
-export type LoginForm = z.infer<typeof loginSchema>;
-export type RegisterForm = z.infer<typeof registerSchema>;
 export type ResetPasswordForm = z.infer<typeof resetPasswordSchema>;

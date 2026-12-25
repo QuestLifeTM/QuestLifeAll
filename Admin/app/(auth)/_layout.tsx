@@ -1,17 +1,6 @@
-import { Redirect, Stack } from "expo-router";
+import { Stack } from "expo-router";
 
-import { useAuth } from "@/contexts/AuthContext";
-
+// The root layout decides where signed-in people go.
 export default function AuthLayout() {
-  const { initializing, isEmailVerified, session } = useAuth();
-
-  if (initializing) {
-    return null;
-  }
-
-  if (session && isEmailVerified) {
-    return <Redirect href="/admin/quests" />;
-  }
-
   return <Stack screenOptions={{ headerShown: false }} />;
 }

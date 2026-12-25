@@ -2,9 +2,11 @@ import { PropsWithChildren } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { radius, shadow, T } from "@/components/theme";
+import { MotionFrame, useReducedMotionPreference } from "@/components/admin/motion";
 import { AmbientGlow } from "@/components/ui";
 
 export function AuthScaffold({ children }: PropsWithChildren) {
+  const reducedMotion = useReducedMotionPreference();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const compact = width < 380;
@@ -26,7 +28,7 @@ export function AuthScaffold({ children }: PropsWithChildren) {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <View style={[styles.card, compact ? styles.cardCompact : null]}>{children}</View>
+          <MotionFrame motionKey="auth" reducedMotion={reducedMotion} style={{ width: "100%", maxWidth: 460, alignSelf: "center" }}><View style={[styles.card, compact ? styles.cardCompact : null]}>{children}</View></MotionFrame>
         </ScrollView>
       </KeyboardAvoidingView>
     </View>
@@ -36,7 +38,8 @@ export function AuthScaffold({ children }: PropsWithChildren) {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: T.bg
+    backgroundColor: T.bg,
+    overflow: "hidden",
   },
   keyboard: {
     flex: 1
@@ -47,14 +50,14 @@ const styles = StyleSheet.create({
   },
   card: {
     width: "100%",
-    maxWidth: 390,
+    maxWidth: 460,
     alignSelf: "center",
-    borderWidth: 2,
+    borderWidth: 1,
     borderColor: T.border,
     borderRadius: radius.xl,
-    backgroundColor: "rgba(255,255,255,0.92)",
-    paddingHorizontal: 24,
-    paddingVertical: 28,
+    backgroundColor: T.surface,
+    paddingHorizontal: 32,
+    paddingVertical: 32,
     ...shadow
   },
   cardCompact: {
@@ -69,6 +72,6 @@ const styles = StyleSheet.create({
     width: 240,
     height: 240,
     borderRadius: 120,
-    backgroundColor: "rgba(253,121,168,0.10)"
+    backgroundColor: "rgba(171,206,245,0.03)"
   }
 });

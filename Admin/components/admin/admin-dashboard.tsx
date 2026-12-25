@@ -1,7 +1,16 @@
 import { Ionicons } from "@expo/vector-icons";
-import { Redirect, useRouter } from "expo-router";
-import { PropsWithChildren, useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, Alert, Animated, Easing, PanResponder, Pressable, ScrollView, Switch, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { Redirect, useFocusEffect, useRouter } from "expo-router";
+import { PropsWithChildren, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Image, PanResponder, Pressable, ScrollView, Switch, Text, TextInput, View, useWindowDimensions } from "react-native";
+
+import { adminThemes as themes } from "@/components/theme";
+import { MotionFrame, LoadingPanel, useReducedMotionPreference } from "@/components/admin/motion";
+import { AdminInviteForm } from "@/components/admin/AdminInviteForm";
+import { grantableAdminPermissions, permissionDescriptions, permissionLabels } from "@/components/admin/adminPermissions";
+import { InviteCodePanel } from "@/components/admin/InviteCodePanel";
+import { PendingInvites } from "@/components/admin/PendingInvites";
+import { ActionButton, Field, formatDate, nova, Panel, Pill, Segmented, Theme } from "@/components/admin/ui";
+import { useFeedback } from "@/components/Feedback";
 
 import { useAuth } from "@/contexts/AuthContext";
 import { useContent } from "@/contexts/ContentContext";
@@ -16,7 +25,9 @@ import {
   getDailyQuestLimitEnabled,
   getIntroEnabled,
   getAdminMembership,
-  inviteAdmin,
+  createAdminInvite,
+  disableAdmin,
+  extendAdminInvite,
   listAdminInvites,
   listAppAnnouncements,
   listAdminProfiles,
@@ -24,6 +35,9 @@ import {
   markAdminNotificationRead,
   markAllAdminNotificationsRead,
   publishAppAnnouncement,
+  reactivateAdmin,
+  reissueInviteCode,
+  revokeAdminInvite,
   notifyQuestReviewResult,
   updateAdminAccess,
   updateOwnAdminProfile,
@@ -51,6 +65,8 @@ import {
   AdminPermission,
   AdminProfile,
   AdminRole,
+  CreateAdminInviteInput,
+  IssuedAdminInvite,
   Quest,
   QuestCategory,
   QuestDifficulty,
@@ -61,6 +77,7 @@ import {
   questDifficulties,
   questStatuses,
 } from "@/types/content";
+import { getPasswordRequirements } from "@/utils/passwordStrength";
 
 type AdminView =
   | "published"
@@ -149,82 +166,8 @@ function saveAdminSidebarCollapsedPreference(nextValue: boolean) {
   }
 }
 
-const nova = {
-  blue: "#2563eb",
-  blueSoft: "#dbeafe",
-  green: "#22c55e",
-  greenText: "#15803d",
-  orange: "#f97316",
-  red: "#ef4444",
-  violet: "#a855f7",
-};
-
-const themes = {
-  light: {
-    mode: "light" as const,
-    page: "#f3f4fb",
-    shell: "#ffffff",
-    sidebar: "#fbfbff",
-    card: "#ffffff",
-    cardAlt: "#f8fafc",
-    text: "#111827",
-    muted: "#4b5563",
-    faint: "#9ca3af",
-    border: "#e5e7eb",
-    active: "#dbe4ff",
-    activeText: "#1d4ed8",
-    shadow: "0 8px 18px rgba(15,23,42,0.10)",
-    input: "#ffffff",
-  },
-  dark: {
-    mode: "dark" as const,
-    page: "#050608",
-    shell: "#10131b",
-    sidebar: "#11141c",
-    card: "#1b1e27",
-    cardAlt: "#151922",
-    text: "#f8fafc",
-    muted: "#a1a1aa",
-    faint: "#71717a",
-    border: "#272b36",
-    active: "#14213f",
-    activeText: "#bfdbfe",
-    shadow: "none",
-    input: "#181b24",
-  },
-};
-
-type Theme = (typeof themes)[Mode];
-
 const categoryOptions = questCategories.filter((item) => item !== "All") as QuestCategory[];
 const statusFilterOptions = ["all", ...questStatuses] as const;
-const defaultAdminPermissions: AdminPermission[] = ["quests.view_published", "inbox.view", "profile.manage"];
-const grantableAdminPermissions = adminPermissions.filter(
-  (permission) => permission !== "admins.manage" && permission !== "quests.review_publish",
-);
-const permissionLabels: Record<AdminPermission, string> = {
-  "content.delete": "Delete content",
-  "admins.manage": "Manage admins",
-  "inbox.view": "Inbox",
-  "profile.manage": "Profile",
-  "quests.create_draft": "Create drafts",
-  "quests.review_publish": "Review and publish",
-  "quests.submit_review": "Submit for review",
-  "quests.view_all": "View all quests",
-  "quests.view_published": "View published",
-};
-const permissionDescriptions: Record<AdminPermission, string> = {
-  "content.delete": "Delete adventure packs and scheduled featured batches.",
-  "admins.manage": "Invite admins and manage their access to dashboard tools.",
-  "inbox.view": "Review admin notifications and publication decisions.",
-  "profile.manage": "Update the admin's own display name and password.",
-  "quests.create_draft": "Create new quest drafts for the content library.",
-  "quests.review_publish": "Review submitted quests and publish approved work.",
-  "quests.submit_review": "Send draft quests to the review queue.",
-  "quests.view_all": "View the complete quest library, including drafts and archived work.",
-  "quests.view_published": "Browse the live quests available in the mobile app.",
-};
-
 const defaultQuest: QuestFormInput = {
   category: "ADVENTURE",
   color: questCategoryColors.ADVENTURE.text,
@@ -247,8 +190,8 @@ const defaultAdventurePackForm: AdventurePackForm = {
   subtitle: "",
   description: "",
   status: "draft",
-  color: nova.blue,
-  bgColor: nova.blueSoft,
+  color: "#2563eb",
+  bgColor: "#dbeafe",
   icon: "🧭",
   questIds: [],
   coverImageUrl: "",
@@ -284,10 +227,10 @@ function statusLabel(status: QuestStatus) {
 }
 
 function statusTone(status: QuestStatus) {
-  if (status === "published") return { bg: "rgba(34,197,94,0.14)", text: "#16a34a", border: "rgba(34,197,94,0.32)" };
+  if (status === "published") return { bg: "rgba(34,197,94,0.14)", text: "#49C99B", border: "rgba(34,197,94,0.32)" };
   if (status === "in_review") return { bg: "rgba(37,99,235,0.14)", text: nova.blue, border: "rgba(37,99,235,0.34)" };
-  if (status === "archived") return { bg: "rgba(239,68,68,0.14)", text: "#dc2626", border: "rgba(239,68,68,0.32)" };
-  return { bg: "rgba(249,115,22,0.14)", text: "#c2410c", border: "rgba(249,115,22,0.32)" };
+  if (status === "archived") return { bg: "rgba(239,68,68,0.14)", text: "#F07882", border: "rgba(239,68,68,0.32)" };
+  return { bg: "rgba(249,115,22,0.14)", text: "#D9AA70", border: "rgba(249,115,22,0.32)" };
 }
 
 function hasPermission(membership: AdminMembership | null, permission: AdminPermission) {
@@ -310,206 +253,24 @@ function cleanDisplayName(displayName?: string | null, email?: string | null) {
   return trimmed;
 }
 
-function formatDate(value?: string | null) {
-  if (!value) return "Not recorded";
-  return new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" }).format(new Date(value));
-}
-
 function AdminLogo({ t }: { t: Theme }) {
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-      <View style={{ width: 40, height: 40, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: nova.blue }}>
-        <Ionicons name="flash" size={21} color="#ffffff" />
-      </View>
+      <Image
+        source={require("../../assets/questlife-favicon.png")}
+        accessibilityLabel="QuestLife logo"
+        style={{ width: 40, height: 40, borderRadius: 8 }}
+      />
       <View>
-        <Text style={{ color: t.text, fontSize: 22, fontWeight: "900", letterSpacing: 0 }}>QuestLife</Text>
-        <Text style={{ color: t.faint, fontSize: 12, fontWeight: "800", letterSpacing: 1.8 }}>ADMIN V1.0</Text>
+        <Text style={{ color: t.text, fontSize: 18, fontWeight: "600", letterSpacing: -0.5 }}>QuestLife</Text>
+        <Text style={{ color: t.faint, fontSize: 10, fontWeight: "500", letterSpacing: 1.5 }}>WORKSPACE</Text>
       </View>
-    </View>
-  );
-}
-
-function Pill({ children, tone, t }: PropsWithChildren<{ tone?: ReturnType<typeof statusTone>; t: Theme }>) {
-  return (
-    <View
-      style={{
-        alignSelf: "flex-start",
-        borderRadius: 999,
-        borderWidth: 1,
-        borderColor: tone?.border ?? t.border,
-        backgroundColor: tone?.bg ?? t.cardAlt,
-        paddingHorizontal: 12,
-        paddingVertical: 6,
-      }}
-    >
-      <Text style={{ color: tone?.text ?? t.muted, fontSize: 12, fontWeight: "900" }}>{children}</Text>
     </View>
   );
 }
 
 function StatusPill({ status, t }: { status: QuestStatus; t: Theme }) {
   return <Pill tone={statusTone(status)} t={t}>{statusLabel(status)}</Pill>;
-}
-
-function Panel({
-  children,
-  style,
-  t,
-}: PropsWithChildren<{ style?: Record<string, unknown>; t: Theme }>) {
-  return (
-    <View
-      style={[
-        {
-          backgroundColor: t.card,
-          borderColor: t.border,
-          borderRadius: 12,
-          borderWidth: 1,
-          boxShadow: t.shadow,
-        },
-        style,
-      ]}
-    >
-      {children}
-    </View>
-  );
-}
-
-function useReducedMotionPreference() {
-  const [reducedMotion, setReducedMotion] = useState(false);
-
-  useEffect(() => {
-    let mounted = true;
-    AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
-      if (mounted) setReducedMotion(enabled);
-    }).catch(() => undefined);
-
-    const subscription = AccessibilityInfo.addEventListener("reduceMotionChanged", setReducedMotion);
-    return () => {
-      mounted = false;
-      subscription.remove();
-    };
-  }, []);
-
-  return reducedMotion;
-}
-
-function MotionFrame({
-  children,
-  delay = 0,
-  motionKey,
-  reducedMotion,
-  style,
-}: PropsWithChildren<{
-  delay?: number;
-  motionKey: string;
-  reducedMotion: boolean;
-  style?: Record<string, unknown>;
-}>) {
-  const opacity = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
-  const translateY = useRef(new Animated.Value(reducedMotion ? 0 : 8)).current;
-
-  useEffect(() => {
-    opacity.stopAnimation();
-    translateY.stopAnimation();
-
-    if (reducedMotion) {
-      opacity.setValue(1);
-      translateY.setValue(0);
-      return;
-    }
-
-    opacity.setValue(0);
-    translateY.setValue(8);
-    Animated.parallel([
-      Animated.timing(opacity, { toValue: 1, duration: 180, delay, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
-      Animated.timing(translateY, { toValue: 0, duration: 220, delay, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
-    ]).start();
-  }, [delay, motionKey, opacity, reducedMotion, translateY]);
-
-  return <Animated.View style={[style, { opacity, transform: [{ translateY }] }]}>{children}</Animated.View>;
-}
-
-function LoadingPanel({ label, reducedMotion, t }: { label: string; reducedMotion: boolean; t: Theme }) {
-  const pulse = useRef(new Animated.Value(0.45)).current;
-
-  useEffect(() => {
-    if (reducedMotion) {
-      pulse.setValue(0.72);
-      return;
-    }
-
-    const animation = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulse, { toValue: 0.9, duration: 560, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-        Animated.timing(pulse, { toValue: 0.45, duration: 560, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-      ]),
-    );
-    animation.start();
-    return () => animation.stop();
-  }, [pulse, reducedMotion]);
-
-  return (
-    <Panel t={t} style={{ gap: 16, padding: 22 }}>
-      <View accessibilityLabel={label} accessibilityRole="progressbar" style={{ gap: 14 }}>
-        <Animated.View style={{ opacity: pulse, height: 18, width: "28%", borderRadius: 6, backgroundColor: t.border }} />
-        <Animated.View style={{ opacity: pulse, height: 12, width: "54%", borderRadius: 6, backgroundColor: t.border }} />
-        <View style={{ flexDirection: "row", gap: 12 }}>
-          {[0, 1, 2].map((item) => (
-            <Animated.View key={item} style={{ opacity: pulse, flex: 1, height: 126, borderRadius: 10, backgroundColor: t.cardAlt }} />
-          ))}
-        </View>
-      </View>
-      <Text style={{ color: t.muted, fontSize: 14, fontWeight: "800" }}>{label}</Text>
-    </Panel>
-  );
-}
-
-function Field({
-  editable = true,
-  label,
-  maxLength,
-  multiline,
-  onChangeText,
-  placeholder,
-  t,
-  value,
-}: {
-  editable?: boolean;
-  label: string;
-  maxLength?: number;
-  multiline?: boolean;
-  onChangeText: (value: string) => void;
-  placeholder?: string;
-  t: Theme;
-  value: string;
-}) {
-  return (
-    <View style={{ gap: 8 }}>
-      <Text style={{ color: t.faint, fontSize: 12, fontWeight: "900", letterSpacing: 1.3, textTransform: "uppercase" }}>{label}</Text>
-      <TextInput
-        editable={editable}
-        maxLength={maxLength}
-        multiline={multiline}
-        onChangeText={onChangeText}
-        placeholder={placeholder}
-        placeholderTextColor={t.faint}
-        value={value}
-        style={{
-          minHeight: multiline ? 120 : 46,
-          borderRadius: 8,
-          borderWidth: 1,
-          borderColor: t.border,
-          backgroundColor: editable ? t.input : t.cardAlt,
-          color: t.text,
-          fontSize: 15,
-          fontWeight: "600",
-          paddingHorizontal: 14,
-          paddingVertical: multiline ? 12 : 0,
-          textAlignVertical: multiline ? "top" : "center",
-        }}
-      />
-    </View>
-  );
 }
 
 function NumberField({
@@ -533,48 +294,6 @@ function NumberField({
       t={t}
       value={String(value)}
     />
-  );
-}
-
-function Segmented<TValue extends string>({
-  options,
-  renderLabel,
-  t,
-  value,
-  onChange,
-}: {
-  options: readonly TValue[];
-  renderLabel?: (value: TValue) => string;
-  t: Theme;
-  value: TValue;
-  onChange: (value: TValue) => void;
-}) {
-  return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-      {options.map((option) => {
-        const active = option === value;
-        return (
-          <Pressable
-            key={option}
-            onPress={() => onChange(option)}
-            style={{
-              minHeight: 36,
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: 8,
-              borderWidth: 1,
-              borderColor: active ? nova.blue : t.border,
-              backgroundColor: active ? (t.mode === "dark" ? "#1d2b4f" : nova.blueSoft) : t.card,
-              paddingHorizontal: 13,
-            }}
-          >
-            <Text style={{ color: active ? (t.mode === "dark" ? "#bfdbfe" : "#1d4ed8") : t.muted, fontSize: 13, fontWeight: "900" }}>
-              {renderLabel ? renderLabel(option) : option}
-            </Text>
-          </Pressable>
-        );
-      })}
-    </View>
   );
 }
 
@@ -603,24 +322,26 @@ function FilterCarousel<TValue extends string>({
         return (
           <Pressable
             key={option}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active }}
             onPress={() => onChange(option)}
             style={{
-              minHeight: 40,
+              minHeight: 44,
               alignItems: "center",
               justifyContent: "center",
               borderRadius: 8,
               borderWidth: 1,
               borderColor: active ? nova.blue : t.border,
-              backgroundColor: active ? (t.mode === "dark" ? "#1d2b4f" : nova.blueSoft) : t.card,
+              backgroundColor: active ? t.active : t.card,
               paddingHorizontal: 16,
             }}
           >
             <Text
               numberOfLines={1}
               style={{
-                color: active ? (t.mode === "dark" ? "#bfdbfe" : "#1d4ed8") : t.muted,
+                color: active ? t.activeText : t.muted,
                 fontSize: 13,
-                fontWeight: "900",
+                fontWeight: "600",
               }}
             >
               {renderLabel ? renderLabel(option) : option}
@@ -634,7 +355,7 @@ function FilterCarousel<TValue extends string>({
 
 function FormSectionLabel({ children, t }: PropsWithChildren<{ t: Theme }>) {
   return (
-    <Text style={{ color: t.faint, fontSize: 12, fontWeight: "900", letterSpacing: 1.3, textTransform: "uppercase" }}>
+    <Text style={{ color: t.faint, fontSize: 12, fontWeight: "600", letterSpacing: 0.2 }}>
       {children}
     </Text>
   );
@@ -665,6 +386,8 @@ function ChoiceGrid<TValue extends string>({
         return (
           <Pressable
             key={option}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active }}
             onPress={() => onChange(option)}
             style={{
               minHeight: 44,
@@ -675,16 +398,16 @@ function ChoiceGrid<TValue extends string>({
               borderRadius: 10,
               borderWidth: 1,
               borderColor: active ? tone?.text ?? nova.blue : t.border,
-              backgroundColor: active ? tone?.bg ?? (t.mode === "dark" ? "#1d2b4f" : nova.blueSoft) : t.input,
+              backgroundColor: active ? (tone ? (t.mode === "dark" ? `${tone.text}18` : tone.bg) : t.active) : t.input,
               paddingHorizontal: 14,
             }}
           >
             <Text
               numberOfLines={1}
               style={{
-                color: active ? tone?.text ?? (t.mode === "dark" ? "#bfdbfe" : "#1d4ed8") : t.muted,
+                color: active ? tone?.text ?? t.activeText : t.muted,
                 fontSize: 13,
-                fontWeight: "900",
+                fontWeight: "600",
               }}
             >
               {renderLabel ? renderLabel(option) : option}
@@ -693,48 +416,6 @@ function ChoiceGrid<TValue extends string>({
         );
       })}
     </View>
-  );
-}
-
-function ActionButton({
-  danger,
-  disabled,
-  icon,
-  label,
-  onPress,
-  secondary,
-  t,
-}: {
-  danger?: boolean;
-  disabled?: boolean;
-  icon: keyof typeof Ionicons.glyphMap;
-  label: string;
-  onPress: () => void;
-  secondary?: boolean;
-  t: Theme;
-}) {
-  return (
-    <Pressable
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        minHeight: 48,
-        alignItems: "center",
-        justifyContent: "center",
-        flexDirection: "row",
-        gap: 8,
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: danger ? (t.mode === "dark" ? "rgba(248,113,113,0.52)" : "rgba(220,38,38,0.42)") : secondary ? t.border : nova.blue,
-        backgroundColor: disabled ? t.border : danger ? (t.mode === "dark" ? "rgba(127,29,29,0.34)" : "#fff1f2") : secondary ? t.card : nova.blue,
-        paddingHorizontal: 18,
-        opacity: disabled ? 0.68 : 1,
-        transform: [{ scale: pressed && !disabled ? 0.98 : 1 }],
-      })}
-    >
-      <Ionicons name={icon} size={18} color={danger ? (t.mode === "dark" ? "#fecaca" : "#b91c1c") : secondary ? t.text : "#ffffff"} />
-      <Text style={{ color: danger ? (t.mode === "dark" ? "#fecaca" : "#b91c1c") : secondary ? t.text : "#ffffff", fontSize: 15, fontWeight: "900" }}>{label}</Text>
-    </Pressable>
   );
 }
 
@@ -752,16 +433,14 @@ function QuestStatCard({
   value: number | string;
 }) {
   return (
-    <Panel t={t} style={{ flex: 1, minWidth: 210, padding: 22, gap: 22 }}>
+    <Panel t={t} style={{ flex: 1, minWidth: 140, padding: 20, gap: 20 }}>
       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-        <View style={{ width: 50, height: 50, borderRadius: 10, backgroundColor: `${tint}18`, alignItems: "center", justifyContent: "center" }}>
-          <Ionicons name={icon} size={22} color={tint} />
-        </View>
-        <Pill t={t} tone={{ bg: "rgba(34,197,94,0.16)", text: "#16a34a", border: "rgba(34,197,94,0.24)" }}>+ Live</Pill>
+        <Text style={{ color: t.muted, fontSize: 13, fontWeight: "500" }}>{label}</Text>
+        <Ionicons name={icon} size={17} color={t.faint} />
       </View>
-      <View style={{ gap: 8 }}>
-        <Text style={{ color: t.muted, fontSize: 16, fontWeight: "900", letterSpacing: 1.5, textTransform: "uppercase" }}>{label}</Text>
-        <Text style={{ color: t.text, fontSize: 30, fontWeight: "900" }}>{value}</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+        <Text style={{ color: t.text, fontSize: 30, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{value}</Text>
+        <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: tint }} />
       </View>
     </Panel>
   );
@@ -782,6 +461,8 @@ function QuestRow({
 }) {
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Open ${quest.title}`}
       onPress={onPress}
       style={({ pressed }) => ({
         borderTopColor: t.border,
@@ -792,33 +473,33 @@ function QuestRow({
         minHeight: compact ? 96 : 86,
         paddingHorizontal: compact ? 16 : 24,
         backgroundColor: pressed ? t.cardAlt : "transparent",
-        transform: [{ scale: pressed ? 0.996 : 1 }],
+        paddingVertical: 16,
       })}
     >
-      <View style={{ width: 4, alignSelf: "stretch", minHeight: compact ? 64 : 44, borderRadius: 999, backgroundColor: quest.color }} />
+      <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: quest.color }} />
       <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <Text numberOfLines={compact ? 2 : 1} style={{ flexShrink: 1, color: t.text, fontSize: 16, fontWeight: "900" }}>{quest.title}</Text>
+          <Text numberOfLines={compact ? 2 : 1} style={{ flexShrink: 1, color: t.text, fontSize: 16, fontWeight: "600" }}>{quest.title}</Text>
           {featuredDate ? (
-            <View style={{ borderRadius: 999, backgroundColor: "rgba(168,85,247,0.14)", paddingHorizontal: 8, paddingVertical: 3 }}>
-              <Text style={{ color: nova.violet, fontSize: 10, fontWeight: "900" }}>Featured {featuredDate}</Text>
+            <View style={{ borderRadius: 999, backgroundColor: "rgba(85,161,247,0.14)", paddingHorizontal: 8, paddingVertical: 3 }}>
+              <Text style={{ color: nova.violet, fontSize: 10, fontWeight: "600" }}>Featured {featuredDate}</Text>
             </View>
           ) : null}
         </View>
         <Text numberOfLines={1} style={{ color: t.muted, fontSize: 13, fontWeight: "600" }}>{quest.description}</Text>
         {compact ? (
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            <Text style={{ color: t.muted, fontSize: 12, fontWeight: "800" }}>{quest.category}</Text>
-            <Text style={{ color: t.text, fontSize: 12, fontWeight: "900" }}>+{quest.xp} XP</Text>
-            <Text style={{ color: t.faint, fontSize: 12, fontWeight: "700" }}>{quest.timeLabel} · {quest.difficulty}</Text>
+            <Text style={{ color: t.muted, fontSize: 12, fontWeight: "600" }}>{quest.category}</Text>
+            <Text style={{ color: t.text, fontSize: 12, fontWeight: "600" }}>+{quest.xp} XP</Text>
+            <Text style={{ color: t.faint, fontSize: 12, fontWeight: "500" }}>{quest.timeLabel} · {quest.difficulty}</Text>
           </View>
         ) : null}
       </View>
       {!compact ? (
         <>
-          <View style={{ width: 160 }}><Text style={{ color: t.muted, fontSize: 13, fontWeight: "800" }}>{quest.category}</Text></View>
-          <View style={{ width: 130 }}><Text style={{ color: t.text, fontSize: 14, fontWeight: "900" }}>+{quest.xp} XP</Text><Text style={{ color: t.faint, fontSize: 12, fontWeight: "700" }}>{quest.timeLabel}</Text></View>
-          <View style={{ width: 130 }}><Text style={{ color: t.text, fontSize: 13, fontWeight: "900" }}>{quest.difficulty}</Text><Text style={{ color: t.faint, fontSize: 12, fontWeight: "700" }}>{quest.createdByLabel}</Text></View>
+          <View style={{ width: 160 }}><Text style={{ color: t.muted, fontSize: 13, fontWeight: "600" }}>{quest.category}</Text></View>
+          <View style={{ width: 130 }}><Text style={{ color: t.text, fontSize: 14, fontWeight: "600" }}>+{quest.xp} XP</Text><Text style={{ color: t.faint, fontSize: 12, fontWeight: "500" }}>{quest.timeLabel}</Text></View>
+          <View style={{ width: 130 }}><Text style={{ color: t.text, fontSize: 13, fontWeight: "600" }}>{quest.difficulty}</Text><Text style={{ color: t.faint, fontSize: 12, fontWeight: "500" }}>{quest.createdByLabel}</Text></View>
           <View style={{ width: 108 }}><StatusPill status={quest.status} t={t} /></View>
         </>
       ) : null}
@@ -918,15 +599,72 @@ function QuestForm({
   };
 
   return (
-    <View style={{ gap: 18 }}>
+    <View style={{ gap: 24 }}>
+      <View style={{ gap: 6 }}><Text style={{ color: t.text, fontSize: 20, fontWeight: "600" }}>Quest content</Text><Text style={{ color: t.muted, fontSize: 14, lineHeight: 21 }}>Start with the essentials, then shape the experience.</Text></View>
+      <FormSectionLabel t={t}>01 / The essentials</FormSectionLabel>
+      <Field editable={editable} label="Quest title" t={t} value={form.title} onChangeText={(title) => onChange({ ...form, title })} placeholder="e.g. Sunrise Photo Walk" />
+      <View style={{ gap: 10 }}>
+        <FormSectionLabel t={t}>Category</FormSectionLabel>
+        <ChoiceGrid
+          minItemWidth={120}
+          options={categoryOptions}
+          t={t}
+          toneForValue={(category) => questCategoryColors[category]}
+          value={form.category}
+          onChange={(category) => editable && onChange({ ...form, category, color: questCategoryColors[category].text })}
+        />
+      </View>
+      <View style={{ gap: 16 }}>
+        <FormSectionLabel t={t}>Difficulty</FormSectionLabel>
+        <ChoiceGrid minItemWidth={112} options={questDifficulties} t={t} value={form.difficulty} onChange={(difficulty: QuestDifficulty) => editable && onChange({ ...form, difficulty })} />
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
+          <View style={{ flex: 1, minWidth: 120 }}><NumberField editable={editable} label="Time in minutes" t={t} value={form.timeMin} onChange={timeMin => onChange({ ...form, timeMin })} /></View>
+          <View style={{ flex: 1, minWidth: 120 }}><NumberField editable={editable} label="Experience points" t={t} value={form.xp} onChange={xp => onChange({ ...form, xp })} /></View>
+        </View>
+      </View>
+      <View style={{ gap: 8 }}>
+        <FormSectionLabel t={t}>How this quest starts</FormSectionLabel>
+        <ChoiceGrid
+          minItemWidth={140}
+          options={["focused", "flexible"] as const}
+          t={t}
+          value={form.mode}
+          onChange={(mode: "focused" | "flexible") => editable && onChange({ ...form, mode })}
+        />
+        <Text style={{ color: t.muted, fontSize: 13, lineHeight: 19, fontWeight: "600" }}>
+          {form.mode === "focused" ? "Focused starts a live, timed quest." : "Flexible adds the quest to In progress without a timer."}
+        </Text>
+      </View>
+      <Field editable={editable} label="Description" multiline t={t} value={form.description} onChangeText={(description) => onChange({ ...form, description })} placeholder="Describe what the user should do and what completion means." />
+      <View style={{ gap: 10 }}>
+        <FormSectionLabel t={t}>02 / Instructions</FormSectionLabel>
+        {form.steps.map((step, index) => (
+          <View key={index} style={{ flexDirection: "row", gap: 10, alignItems: "center" }}>
+            <View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: categoryAccent, alignItems: "center", justifyContent: "center" }}>
+              <Text style={{ color: "#ffffff", fontSize: 12, fontWeight: "600" }}>{index + 1}</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Field editable={editable} label={`Step ${index + 1}`} t={t} value={step} onChangeText={(value) => updateStep(index, value)} />
+            </View>
+            {editable && form.steps.length > 1 ? (
+              <Pressable accessibilityRole="button" accessibilityLabel={`Remove step ${index + 1}`} onPress={() => onChange({ ...form, steps: form.steps.filter((_, stepIndex) => stepIndex !== index) })} style={{ width: 42, height: 42, borderRadius: 8, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: t.border }}>
+                <Ionicons name="trash-outline" size={18} color={t.muted} />
+              </Pressable>
+            ) : null}
+          </View>
+        ))}
+        {editable ? (
+          <ActionButton icon="add" label="Add Step" onPress={() => onChange({ ...form, steps: [...form.steps, ""] })} secondary t={t} />
+        ) : null}
+      </View>
       <View style={{ gap: 12 }}>
-        <FormSectionLabel t={t}>Personalization</FormSectionLabel>
+        <FormSectionLabel t={t}>03 / Optional side tasks</FormSectionLabel>
         <Text style={{ color: t.faint }}>Side tasks appear in order, one at a time. Timers continue while paused.</Text>
         {(form.sideTasks ?? []).map((task, index) => {
           const update = (patch: Partial<typeof task>) => onChange({ ...form, sideTasks: form.sideTasks!.map((item, i) => i === index ? { ...item, ...patch } : item) });
           const move = (offset: number) => { const tasks = [...form.sideTasks!]; const target = index + offset; if (target < 0 || target >= tasks.length) return; [tasks[index], tasks[target]] = [tasks[target], tasks[index]]; onChange({ ...form, sideTasks: tasks }); };
           return <View key={task.id} onLayout={event => { taskHeights.current[task.id] = event.nativeEvent.layout.height; }} style={{ borderWidth: 1, borderColor: categoryAccent + "40", borderRadius: 18, padding: 16, gap: 12 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}><Text style={{ color: categoryAccent, fontWeight: "800" }}>Side task {index + 1}</Text><View accessibilityLabel="Drag to reorder side task" {...PanResponder.create({ onStartShouldSetPanResponder: () => editable, onMoveShouldSetPanResponder: () => editable, onPanResponderRelease: (_, gesture) => {
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}><Text style={{ color: categoryAccent, fontWeight: "600" }}>Side task {index + 1}</Text><View accessibilityLabel="Drag to reorder side task" {...PanResponder.create({ onStartShouldSetPanResponder: () => editable, onMoveShouldSetPanResponder: () => editable, onPanResponderRelease: (_, gesture) => {
               let distance = Math.abs(gesture.dy); const direction = gesture.dy < 0 ? -1 : 1; let target = index;
               while (target + direction >= 0 && target + direction < form.sideTasks!.length) { const threshold = (taskHeights.current[form.sideTasks![target + direction].id] ?? 400) / 2; if (distance < threshold) break; distance -= threshold * 2; target += direction; }
               if (target !== index) { const tasks = [...form.sideTasks!]; const [moved] = tasks.splice(index,1); tasks.splice(target,0,moved); onChange({ ...form, sideTasks: tasks }); }
@@ -938,79 +676,11 @@ function QuestForm({
             <NumberField editable={editable} label="Wait before appearing (minutes)" t={t} value={task.waitMinutes} onChange={waitMinutes => update({ waitMinutes })} />
             <NumberField editable={editable} label="Expires after (minutes)" t={t} value={task.expiryMinutes} onChange={expiryMinutes => update({ expiryMinutes })} />
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
-              {[{ label: "Move up", action: () => move(-1), disabled: index === 0 }, { label: "Move down", action: () => move(1), disabled: index === form.sideTasks!.length - 1 }, { label: "Remove", action: () => onChange({ ...form, sideTasks: form.sideTasks!.filter(item => item.id !== task.id) }), disabled: false }].map(action => <Pressable key={action.label} accessibilityRole="button" accessibilityLabel={`${action.label}: ${task.title || `task ${index + 1}`}`} disabled={!editable || action.disabled} onPress={action.action} style={{ minHeight: 44, justifyContent: "center", opacity: !editable || action.disabled ? 0.35 : 1 }}><Text style={{ color: categoryAccent, fontWeight: "700" }}>{action.label}</Text></Pressable>)}
+              {[{ label: "Move up", action: () => move(-1), disabled: index === 0 }, { label: "Move down", action: () => move(1), disabled: index === form.sideTasks!.length - 1 }, { label: "Remove", action: () => onChange({ ...form, sideTasks: form.sideTasks!.filter(item => item.id !== task.id) }), disabled: false }].map(action => <Pressable key={action.label} accessibilityRole="button" accessibilityLabel={`${action.label}: ${task.title || `task ${index + 1}`}`} disabled={!editable || action.disabled} onPress={action.action} style={{ minHeight: 44, justifyContent: "center", opacity: !editable || action.disabled ? 0.35 : 1 }}><Text style={{ color: categoryAccent, fontWeight: "500" }}>{action.label}</Text></Pressable>)}
             </View>
           </View>;
         })}
-        <Pressable accessibilityRole="button" disabled={!editable} onPress={() => onChange({ ...form, sideTasks: [...(form.sideTasks ?? []), { id: `task-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`, title: "", description: "", xp: 10, kind: "photo", waitMinutes: 5, expiryMinutes: 3 }] })} style={{ minHeight: 44, justifyContent: "center" }}><Text style={{ color: categoryAccent, fontWeight: "800" }}>+ Add side task</Text></Pressable>
-      </View>
-      <Field editable={editable} label="Quest title" t={t} value={form.title} onChangeText={(title) => onChange({ ...form, title })} placeholder="e.g. Sunrise Photo Walk" />
-      <View style={{ gap: 10 }}>
-        <FormSectionLabel t={t}>Category</FormSectionLabel>
-        <ChoiceGrid
-          minItemWidth={150}
-          options={categoryOptions}
-          t={t}
-          toneForValue={(category) => questCategoryColors[category]}
-          value={form.category}
-          onChange={(category) => onChange({ ...form, category, color: questCategoryColors[category].text })}
-        />
-      </View>
-      <View style={{ gap: 10 }}>
-        <FormSectionLabel t={t}>Quest details</FormSectionLabel>
-        <View style={{ flexDirection: compact ? "column" : "row", flexWrap: compact ? undefined : "wrap", gap: 14, alignItems: "flex-start" }}>
-          <View style={{ flex: 2, width: compact ? "100%" : undefined, minWidth: compact ? undefined : 420, gap: 8 }}>
-            <Text style={{ color: t.faint, fontSize: 11, fontWeight: "900", letterSpacing: 1.1, textTransform: "uppercase" }}>Difficulty</Text>
-            <ChoiceGrid
-              minItemWidth={112}
-              options={questDifficulties}
-              t={t}
-              value={form.difficulty}
-              onChange={(difficulty: QuestDifficulty) => onChange({ ...form, difficulty })}
-            />
-          </View>
-          <View style={{ flex: 1, width: compact ? "100%" : undefined, minWidth: compact ? undefined : 180 }}>
-            <NumberField editable={editable} label="Time in minutes" t={t} value={form.timeMin} onChange={(timeMin) => onChange({ ...form, timeMin })} />
-          </View>
-          <View style={{ flex: 1, width: compact ? "100%" : undefined, minWidth: compact ? undefined : 180 }}>
-            <NumberField editable={editable} label="Experience points" t={t} value={form.xp} onChange={(xp) => onChange({ ...form, xp })} />
-          </View>
-        </View>
-      </View>
-      <View style={{ gap: 8 }}>
-        <FormSectionLabel t={t}>How this quest starts</FormSectionLabel>
-        <ChoiceGrid
-          minItemWidth={220}
-          options={["focused", "flexible"] as const}
-          t={t}
-          value={form.mode}
-          onChange={(mode: "focused" | "flexible") => onChange({ ...form, mode })}
-        />
-        <Text style={{ color: t.muted, fontSize: 13, lineHeight: 19, fontWeight: "600" }}>
-          {form.mode === "focused" ? "Focused starts a live, timed quest." : "Flexible adds the quest to In progress without a timer."}
-        </Text>
-      </View>
-      <Field editable={editable} label="Description" multiline t={t} value={form.description} onChangeText={(description) => onChange({ ...form, description })} placeholder="Describe what the user should do and what completion means." />
-      <View style={{ gap: 10 }}>
-        <FormSectionLabel t={t}>Quest steps</FormSectionLabel>
-        {form.steps.map((step, index) => (
-          <View key={index} style={{ flexDirection: "row", gap: 10, alignItems: "center" }}>
-            <View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: categoryAccent, alignItems: "center", justifyContent: "center" }}>
-              <Text style={{ color: "#ffffff", fontSize: 12, fontWeight: "900" }}>{index + 1}</Text>
-            </View>
-            <View style={{ flex: 1 }}>
-              <Field editable={editable} label={`Step ${index + 1}`} t={t} value={step} onChangeText={(value) => updateStep(index, value)} />
-            </View>
-            {editable && form.steps.length > 1 ? (
-              <Pressable onPress={() => onChange({ ...form, steps: form.steps.filter((_, stepIndex) => stepIndex !== index) })} style={{ width: 42, height: 42, borderRadius: 8, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: t.border }}>
-                <Ionicons name="trash-outline" size={18} color={t.muted} />
-              </Pressable>
-            ) : null}
-          </View>
-        ))}
-        {editable ? (
-          <ActionButton icon="add" label="Add Step" onPress={() => onChange({ ...form, steps: [...form.steps, ""] })} secondary t={t} />
-        ) : null}
+        <Pressable accessibilityRole="button" disabled={!editable} onPress={() => onChange({ ...form, sideTasks: [...(form.sideTasks ?? []), { id: `task-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`, title: "", description: "", xp: 10, kind: "photo", waitMinutes: 5, expiryMinutes: 3 }] })} style={{ minHeight: 44, justifyContent: "center" }}><Text style={{ color: categoryAccent, fontWeight: "600" }}>+ Add side task</Text></Pressable>
       </View>
     </View>
   );
@@ -1022,19 +692,21 @@ function EmptyPanel({ body, icon, t, title }: { body: string; icon: keyof typeof
       <View style={{ width: 54, height: 54, borderRadius: 14, backgroundColor: t.active, alignItems: "center", justifyContent: "center" }}>
         <Ionicons name={icon} size={24} color={nova.blue} />
       </View>
-      <Text style={{ color: t.text, fontSize: 20, fontWeight: "900" }}>{title}</Text>
+      <Text style={{ color: t.text, fontSize: 20, fontWeight: "600" }}>{title}</Text>
       <Text style={{ color: t.muted, textAlign: "center", lineHeight: 21, fontWeight: "600" }}>{body}</Text>
     </Panel>
   );
 }
 
 function DenyReviewPanel({
+  saving,
   note,
   onCancel,
   onChangeNote,
   onDeny,
   t,
 }: {
+  saving: boolean;
   note: string;
   onCancel: () => void;
   onChangeNote: (note: string) => void;
@@ -1043,7 +715,7 @@ function DenyReviewPanel({
 }) {
   return (
     <Panel t={t} style={{ padding: 20, gap: 16, borderColor: "rgba(239,68,68,0.34)" }}>
-      <Text style={{ color: t.text, fontSize: 18, fontWeight: "900" }}>Deny Publication</Text>
+      <Text style={{ color: t.text, fontSize: 18, fontWeight: "600" }}>Deny Publication</Text>
       <Text style={{ color: t.muted, lineHeight: 20, fontWeight: "600" }}>Write exactly what needs to change. The quest will return to draft with this note attached.</Text>
       <Field label="Review report" multiline t={t} value={note} onChangeText={onChangeNote} placeholder="Explain the required changes before this can be published." />
       <View style={{ flexDirection: "row", gap: 10 }}>
@@ -1051,7 +723,7 @@ function DenyReviewPanel({
           <ActionButton icon="close" label="Cancel" onPress={onCancel} secondary t={t} />
         </View>
         <View style={{ flex: 1 }}>
-          <ActionButton disabled={!note.trim()} icon="ban-outline" label="Deny" onPress={onDeny} t={t} />
+          <ActionButton disabled={saving || !note.trim()} icon="ban-outline" label="Deny" onPress={onDeny} t={t} />
         </View>
       </View>
     </Panel>
@@ -1085,11 +757,12 @@ function SearchField({
     >
       <Ionicons name="search" size={17} color={t.faint} />
       <TextInput
+        accessibilityLabel={placeholder}
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
         placeholderTextColor={t.faint}
-        style={{ flex: 1, color: t.text, fontSize: 14, fontWeight: "700", padding: 0 }}
+        style={{ flex: 1, color: t.text, fontSize: 14, fontWeight: "500", padding: 0 }}
       />
     </View>
   );
@@ -1110,6 +783,8 @@ function QuestPickRow({
 }) {
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => ({
@@ -1127,8 +802,8 @@ function QuestPickRow({
       <Ionicons name={selected ? "checkbox" : "square-outline"} size={20} color={selected ? nova.blue : t.faint} />
       <View style={{ width: 4, height: 36, borderRadius: 999, backgroundColor: quest.color }} />
       <View style={{ flex: 1, gap: 4 }}>
-        <Text numberOfLines={1} style={{ color: selected ? t.activeText : t.text, fontSize: 15, fontWeight: "900" }}>{quest.title}</Text>
-        <Text style={{ color: t.muted, fontSize: 12, fontWeight: "700" }}>{quest.category} · +{quest.xp} XP · {quest.timeLabel}</Text>
+        <Text numberOfLines={1} style={{ color: selected ? t.activeText : t.text, fontSize: 15, fontWeight: "600" }}>{quest.title}</Text>
+        <Text style={{ color: t.muted, fontSize: 12, fontWeight: "500" }}>{quest.category} · +{quest.xp} XP · {quest.timeLabel}</Text>
       </View>
     </Pressable>
   );
@@ -1178,6 +853,7 @@ function AdventurePackPreviewCard({
 
 export function AdminDashboardScreen({ questId, view }: { questId?: string; view: AdminView }) {
   const router = useRouter();
+  const { alert, notify } = useFeedback();
   const { isConfigured, session } = useAuth();
   const { refresh: refreshMobileContent } = useContent();
   const { width } = useWindowDimensions();
@@ -1194,6 +870,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
   const [loadingFeaturedBatch, setLoadingFeaturedBatch] = useState(false);
   const [quests, setQuests] = useState<Quest[]>([]);
   const [adventurePacks, setAdventurePacks] = useState<AdventurePack[]>([]);
+  const [questSearch, setQuestSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<"All" | QuestCategory>("All");
   const [statusFilter, setStatusFilter] = useState<(typeof statusFilterOptions)[number]>("all");
   const [draftForm, setDraftForm] = useState<QuestFormInput>(defaultQuest);
@@ -1205,8 +882,8 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
   const [featuredQuestIds, setFeaturedQuestIds] = useState<string[]>([]);
   const [hasFeaturedBatch, setHasFeaturedBatch] = useState(false);
   const [featuredSearch, setFeaturedSearch] = useState("");
-  const [inviteEmail, setInviteEmail] = useState("");
-  const [invitePermissions, setInvitePermissions] = useState<AdminPermission[]>(defaultAdminPermissions);
+  const [issuedInvite, setIssuedInvite] = useState<IssuedAdminInvite | null>(null);
+  const screenFocused = useRef(false);
   const [profileName, setProfileName] = useState("");
   const [profilePassword, setProfilePassword] = useState("");
   const [adminManagementMode, setAdminManagementMode] = useState<AdminManagementMode>("list");
@@ -1230,8 +907,8 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
   const [saving, setSaving] = useState(false);
   const [featuredDatesByQuest, setFeaturedDatesByQuest] = useState<Record<string, string>>({});
 
-  const compact = width < 980;
-  const mobileNavigation = width < 640;
+  const compact = width < 1180;
+  const mobileNavigation = width < 760;
   const adventureSplitLayout = width >= 1180;
   const adventurePreviewInline = width >= 1600;
   const canViewPublished = hasPermission(membership, "quests.view_published");
@@ -1247,7 +924,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
   const publishedQuests = quests.filter((quest) => quest.status === "published");
   const reviewQuests = quests.filter((quest) => quest.status === "in_review");
   const selectedReviewQuest = selectedReviewQuestId
-    ? reviewQuests.find((quest) => quest.id === selectedReviewQuestId) ?? null
+    ? reviewQuests.find((quest) => quest.id === selectedReviewQuestId) ?? reviewQuests[0] ?? null
     : reviewQuests[0] ?? null;
   const selectedAdmin = selectedAdminUserId
     ? adminProfiles.find((profile) => profile.userId === selectedAdminUserId) ?? null
@@ -1269,7 +946,24 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
   const today = featuredDateKey(new Date());
   const featuredDateOptions = [-2, -1, 0, 1, 2, 3, 4, 5, 6].map((offset) => addDays(today, offset));
   const isFeaturedPast = featuredDate < today;
-  const adminMotionKey = `${view}:${adminManagementMode}`;
+  const adminMotionKey = `${view}:${issuedInvite ? "code" : adminManagementMode}`;
+  const pendingInvites = adminInvites.filter((invite) => invite.status === "pending");
+
+  // The stack keeps this screen mounted after navigating away, so unmounting alone would not clear the code.
+  useFocusEffect(useCallback(() => {
+    screenFocused.current = true;
+    return () => {
+      screenFocused.current = false;
+      setIssuedInvite(null);
+    };
+  }, []));
+
+  useEffect(() => {
+    if (message) { notify(message, "success"); setMessage(null); }
+  }, [message, notify]);
+  useEffect(() => {
+    if (error) { notify(error, "error"); setError(null); }
+  }, [error, notify]);
 
   useEffect(() => {
     saveAdminThemePreference(mode);
@@ -1290,12 +984,14 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
 
   const visibleQuests = useMemo(() => {
     let next = quests;
+    const query = questSearch.trim().toLowerCase();
+    if (query) next = next.filter(quest => `${quest.title} ${quest.description} ${quest.category}`.toLowerCase().includes(query));
     if (view === "published") next = next.filter((quest) => quest.status === "published");
     if (view === "review") next = next.filter((quest) => quest.status === "in_review");
     if (categoryFilter !== "All") next = next.filter((quest) => quest.category === categoryFilter);
     if (view === "all" && statusFilter !== "all") next = next.filter((quest) => quest.status === statusFilter);
     return next;
-  }, [categoryFilter, quests, statusFilter, view]);
+  }, [categoryFilter, questSearch, quests, statusFilter, view]);
 
   const filteredPackQuests = useMemo(() => {
     const query = packSearch.trim().toLowerCase();
@@ -1486,8 +1182,10 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
       await loadAdminContent();
       await refreshMobileContent();
       setMessage(success);
+      return true;
     } catch (nextError) {
       setError(nextError instanceof Error ? nextError.message : "Unable to save quest.");
+      return false;
     } finally {
       setLoadingFeaturedBatch(false);
       setSaving(false);
@@ -1543,7 +1241,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
     const pack = adventurePacks.find((item) => item.id === selectedPackId);
     if (!pack) return;
 
-    Alert.alert(
+    alert(
       "Delete adventure pack?",
       `Delete “${pack.title}” and remove its ${pack.questCount} quest ${pack.questCount === 1 ? "assignment" : "assignments"}? This cannot be undone.`,
       [
@@ -1645,7 +1343,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
 
     if (!featuredQuestIds.length) return;
 
-    Alert.alert(
+    alert(
       "Delete featured batch?",
       `Remove all ${featuredQuestIds.length} featured quests scheduled for ${featuredDate}? This cannot be undone.`,
       [
@@ -1661,7 +1359,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
       return;
     }
 
-    Alert.alert(
+    alert(
       "Remove featured quest?",
       `Remove “${quest.title}” from the ${featuredDate} lineup? Save the featured batch to publish this change.`,
       [
@@ -1685,8 +1383,8 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
     }
 
     const status: QuestStatus = submitForReview ? "in_review" : "draft";
-    await saveQuest({ ...draftForm, featured: false, status }, submitForReview ? "Quest sent for review." : "Draft saved.");
-    setDraftForm(defaultQuest);
+    const saved = await saveQuest({ ...draftForm, featured: false, status }, submitForReview ? "Quest sent for review." : "Draft saved.");
+    if (saved) setDraftForm(defaultQuest);
   }
 
   async function updateSelectedQuest(status?: QuestStatus, reviewNote?: string | null) {
@@ -1707,7 +1405,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
     const nextStatus = status ?? detailForm.status;
     const nextReviewNote = reviewNote ?? detailForm.reviewNote;
 
-    await saveQuest(
+    const saved = await saveQuest(
       {
         ...detailForm,
         id: selectedQuest.id,
@@ -1717,7 +1415,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
       "Quest updated.",
     );
 
-    setDetailForm({ ...detailForm, status: nextStatus, reviewNote: nextReviewNote });
+    if (saved) setDetailForm({ ...detailForm, status: nextStatus, reviewNote: nextReviewNote });
   }
 
   async function approveQuest(quest: Quest) {
@@ -1726,14 +1424,14 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
       return;
     }
 
-    await saveQuest({ ...asForm(quest), id: quest.id, status: "published", reviewNote: null }, "Quest approved and published.");
+    if (!await saveQuest({ ...asForm(quest), id: quest.id, status: "published", reviewNote: null }, "Quest approved and published.")) return;
     await notifyQuestReviewResult({ quest, result: "approved" });
     await loadAdminOperations();
   }
 
   async function denyPublication() {
     if (!denyQuest) return;
-    await saveQuest({ ...asForm(denyQuest), id: denyQuest.id, status: "draft", reviewNote: denyNote }, "Quest denied and returned to draft.");
+    if (!await saveQuest({ ...asForm(denyQuest), id: denyQuest.id, status: "draft", reviewNote: denyNote }, "Quest denied and returned to draft.")) return;
     await notifyQuestReviewResult({ quest: denyQuest, report: denyNote, result: "denied" });
     await loadAdminOperations();
     setDenyQuest(null);
@@ -1758,14 +1456,6 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
     }
   }
 
-  function toggleInvitePermission(permission: AdminPermission) {
-    setInvitePermissions((current) =>
-      current.includes(permission)
-        ? current.filter((item) => item !== permission)
-        : [...current, permission],
-    );
-  }
-
   function openAdminDetail(profile: AdminProfile) {
     setSelectedAdminUserId(profile.userId);
     setDraftAdminPermissions(profile.role === "super_admin" ? [...adminPermissions] : profile.permissions);
@@ -1778,7 +1468,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
       return;
     }
 
-    Alert.alert(
+    alert(
       "Unsaved permission changes",
       "Save your permission changes before leaving this admin, or discard them to continue.",
       [
@@ -1819,28 +1509,98 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
     );
   }
 
-  async function handleInviteAdmin() {
-    if (!inviteEmail.trim()) return false;
+  async function runAdminAction(action: () => Promise<string | null>, fallback: string) {
     setSaving(true);
     setError(null);
     setMessage(null);
     try {
-      await inviteAdmin({
-        email: inviteEmail,
-        permissions: invitePermissions,
-        role: "admin",
+      const successMessage = await action();
+      if (successMessage) setMessage(successMessage);
+      await loadAdminOperations().catch(() => {
+        setError("The change was saved, but the list could not be refreshed. Reload the page to see it.");
       });
-      setInviteEmail("");
-      setInvitePermissions(defaultAdminPermissions);
-      await loadAdminOperations();
-      setMessage("Admin invite saved.");
-      return true;
     } catch (nextError) {
-      setError(nextError instanceof Error ? nextError.message : "Unable to invite admin.");
-      return false;
+      setError(nextError instanceof Error ? nextError.message : fallback);
     } finally {
       setSaving(false);
     }
+  }
+
+  function showIssuedInvite(invite: IssuedAdminInvite) {
+    if (!screenFocused.current) {
+      return `Invitation code created for ${invite.email}, but you left the page before it was shown. Choose New code to create another.`;
+    }
+    setAdminManagementMode("list");
+    setIssuedInvite(invite);
+    return null;
+  }
+
+  function handleInviteAdmin(input: CreateAdminInviteInput) {
+    return runAdminAction(async () => showIssuedInvite(await createAdminInvite(input)), "Unable to invite admin.");
+  }
+
+  function handleReissueCode(invite: AdminInvite) {
+    alert(
+      "Create a new code?",
+      `The current code for ${invite.email} will stop working. The new code expires in 7 days, and any setup progress is kept.`,
+      [
+        { style: "cancel", text: "Cancel" },
+        {
+          text: "Create new code",
+          onPress: () => runAdminAction(async () => showIssuedInvite(await reissueInviteCode(invite.id, 7)), "Unable to create a new code."),
+        },
+      ],
+    );
+  }
+
+  function handleExtendInvite(invite: AdminInvite) {
+    return runAdminAction(async () => {
+      const extended = await extendAdminInvite(invite.id, 7);
+      return `Invitation for ${extended.email} now expires ${formatDate(extended.expiresAt)}.`;
+    }, "Unable to extend the invitation.");
+  }
+
+  function handleRevokeInvite(invite: AdminInvite) {
+    alert(
+      "Revoke invitation?",
+      `${invite.email} will no longer be able to use their code or finish setting up admin access.`,
+      [
+        { style: "cancel", text: "Cancel" },
+        {
+          style: "destructive",
+          text: "Revoke",
+          onPress: () => runAdminAction(async () => {
+            await revokeAdminInvite(invite.id);
+            return "Invitation revoked.";
+          }, "Unable to revoke the invitation."),
+        },
+      ],
+    );
+  }
+
+  function handleDisableAdmin(profile: AdminProfile) {
+    alert(
+      "Disable access?",
+      `${profile.displayName || profile.email || "This admin"} will not be able to use the dashboard until you reactivate them. Their permissions are kept.`,
+      [
+        { style: "cancel", text: "Cancel" },
+        {
+          style: "destructive",
+          text: "Disable access",
+          onPress: () => runAdminAction(async () => {
+            await disableAdmin(profile.userId);
+            return "Admin access disabled.";
+          }, "Unable to disable access."),
+        },
+      ],
+    );
+  }
+
+  function handleReactivateAdmin(profile: AdminProfile) {
+    return runAdminAction(async () => {
+      await reactivateAdmin(profile.userId);
+      return "Admin access reactivated.";
+    }, "Unable to reactivate access.");
   }
 
   async function saveSelectedAdminAccess() {
@@ -1864,48 +1624,44 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
     }
   }
 
-  async function handleDeleteAdmin(profile: AdminProfile) {
+  function handleDeleteAdmin(profile: AdminProfile) {
     if (profile.role === "super_admin") return;
 
-    Alert.alert(
-      "Delete admin?",
-      "This removes the admin account from Supabase Auth and cannot be undone.",
+    alert(
+      "Remove admin access?",
+      `${profile.displayName || profile.email || "This admin"} will lose access to this dashboard. Their QuestLife app account stays as it is.`,
       [
         { style: "cancel", text: "Cancel" },
         {
           style: "destructive",
-          text: "Delete",
-          onPress: async () => {
-            setSaving(true);
-            setError(null);
-            setMessage(null);
-            try {
-              await deleteAdmin(profile.userId);
-              if (selectedAdminUserId === profile.userId) {
-                setSelectedAdminUserId(null);
-                setAdminManagementMode("list");
-              }
-              await loadAdminOperations();
-              setMessage("Admin deleted.");
-            } catch (nextError) {
-              setError(nextError instanceof Error ? nextError.message : "Unable to delete admin.");
-            } finally {
-              setSaving(false);
+          text: "Remove access",
+          onPress: () => runAdminAction(async () => {
+            await deleteAdmin(profile.userId);
+            if (selectedAdminUserId === profile.userId) {
+              setSelectedAdminUserId(null);
+              setAdminManagementMode("list");
             }
-          },
+            return "Admin access removed.";
+          }, "Unable to remove admin access."),
         },
       ],
     );
   }
 
   async function saveProfile() {
+    const nextPassword = profilePassword.trim();
+    if (profilePassword && getPasswordRequirements(nextPassword).some((requirement) => !requirement.met)) {
+      setError("Use at least 12 characters with an uppercase letter, a lowercase letter, a number and a special character.");
+      return;
+    }
+
     setSaving(true);
     setError(null);
     setMessage(null);
     try {
       await updateOwnAdminProfile(profileName);
-      if (profilePassword.trim()) {
-        await updatePassword(profilePassword.trim());
+      if (nextPassword) {
+        await updatePassword(nextPassword);
         setProfilePassword("");
       }
       const nextMembership = await getAdminMembership();
@@ -1965,7 +1721,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
     const count = ids?.length ?? notifications.length;
     if (!count) return;
 
-    Alert.alert(
+    alert(
       deleteAll ? "Delete all notifications?" : "Delete selected notifications?",
       deleteAll ? "This will clear every notification in your inbox." : `This will delete ${count} selected notification${count === 1 ? "" : "s"}.`,
       [
@@ -2130,8 +1886,8 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
 
   const collapsedRail = sidebarCollapsed && !mobileNavigation;
   const iconOnlySidebarControl = collapsedRail;
-  const sidebarWidth = mobileNavigation ? 280 : collapsedRail ? 72 : 260;
-  const sidebarPaddingHorizontal = mobileNavigation ? 18 : collapsedRail ? 12 : 24;
+  const sidebarWidth = mobileNavigation ? Math.min(288, width - 32) : collapsedRail ? 76 : 232;
+  const sidebarPaddingHorizontal = mobileNavigation ? 18 : collapsedRail ? 12 : 16;
 
   function renderNavItem(item: (typeof nav)[number]) {
     return (
@@ -2154,14 +1910,14 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
           gap: iconOnlySidebarControl ? 0 : 12,
           borderRadius: 10,
           borderWidth: 1,
-          borderColor: item.active ? nova.blue : "transparent",
+          borderColor: item.active ? t.border : "transparent",
           backgroundColor: item.active ? t.active : "transparent",
           paddingHorizontal: iconOnlySidebarControl ? 0 : 14,
         }}
       >
-        <Ionicons name={item.icon} size={22} color={item.active ? nova.blue : t.muted} />
+        <Ionicons name={item.icon} size={18} color={item.active ? t.activeText : t.muted} />
         {iconOnlySidebarControl ? null : (
-          <Text style={{ color: item.active ? t.activeText : t.muted, fontSize: 16, fontWeight: "800" }}>{item.label}</Text>
+          <Text style={{ color: item.active ? t.activeText : t.muted, fontSize: 13, fontWeight: "500" }}>{item.label}</Text>
         )}
       </Pressable>
     );
@@ -2189,7 +1945,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
         }}
       >
         <Ionicons name={icon} size={20} color={t.muted} />
-        {iconOnlySidebarControl ? null : <Text style={{ color: t.muted, fontSize: 15, fontWeight: "900" }}>{label}</Text>}
+        {iconOnlySidebarControl ? null : <Text style={{ color: t.muted, fontSize: 15, fontWeight: "600" }}>{label}</Text>}
       </Pressable>
     );
   }
@@ -2206,6 +1962,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
           />
         ) : null}
         {!mobileNavigation || mobileMenuOpen ? <View
+          {...{ dataSet: { drawer: mobileNavigation ? "open" : "desktop" } }}
           style={{
             width: sidebarWidth,
             height: mobileNavigation ? "100%" : undefined,
@@ -2226,9 +1983,11 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
         >
           <View style={{ flexDirection: collapsedRail ? "column" : "row", alignItems: "center", justifyContent: collapsedRail ? "center" : "space-between", gap: 10 }}>
             {collapsedRail ? (
-              <View style={{ width: 48, height: 48, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: nova.blue }}>
-                <Ionicons name="flash" size={21} color="#ffffff" />
-              </View>
+              <Image
+                source={require("../../assets/questlife-favicon.png")}
+                accessibilityLabel="QuestLife logo"
+                style={{ width: 48, height: 48, borderRadius: 10 }}
+              />
             ) : (
               <AdminLogo t={t} />
             )}
@@ -2261,10 +2020,13 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
               </Pressable>
             )}
           </View>
-          <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 8, paddingBottom: 8 }} showsVerticalScrollIndicator={false}>
-            {nav.map(renderNavItem)}
+          <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 4, paddingBottom: 16 }} showsVerticalScrollIndicator={false}>
+            {!collapsedRail ? <Text style={{ color: t.faint, fontSize: 11, letterSpacing: 1.2, paddingHorizontal: 14, marginTop: 12, marginBottom: 8 }}>CONTENT</Text> : null}
+            {nav.filter(item => !["Admins", "Inbox", "Profile"].includes(item.label)).map(renderNavItem)}
+            {!collapsedRail ? <Text style={{ color: t.faint, fontSize: 11, letterSpacing: 1.2, paddingHorizontal: 14, marginTop: 20, marginBottom: 8 }}>WORKSPACE</Text> : <View style={{ height: 12 }} />}
+            {nav.filter(item => ["Admins", "Inbox", "Profile"].includes(item.label)).map(renderNavItem)}
           </ScrollView>
-          <View style={{ gap: 10, flexShrink: 0 }}>
+          <ScrollView style={{ flexGrow: 0, maxHeight: "42%" }} contentContainerStyle={{ gap: 8 }}>
             {canManageAdmins ? <Pressable
               accessibilityRole="switch"
               accessibilityLabel="Daily quest limit"
@@ -2287,7 +2049,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                 opacity: updatingDailyQuestLimit ? 0.6 : pressed ? 0.86 : 1,
               })}
             >
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 9 }}><Ionicons name="speedometer-outline" size={20} color={dailyQuestLimitEnabled ? nova.blue : t.muted} />{iconOnlySidebarControl ? null : <View><Text style={{ color: t.text, fontSize: 13, fontWeight: "900" }}>Daily quest limit</Text><Text style={{ color: t.muted, fontSize: 11, fontWeight: "700" }}>{dailyQuestLimitEnabled ? "On · 5 per day" : "Off · unlimited"}</Text></View>}</View>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 9 }}><Ionicons name="speedometer-outline" size={20} color={dailyQuestLimitEnabled ? nova.blue : t.muted} />{iconOnlySidebarControl ? null : <View><Text style={{ color: t.text, fontSize: 13, fontWeight: "600" }}>Daily quest limit</Text><Text style={{ color: t.muted, fontSize: 11, fontWeight: "500" }}>{dailyQuestLimitEnabled ? "On · 5 per day" : "Off · unlimited"}</Text></View>}</View>
               {iconOnlySidebarControl ? null : <View style={{ width: 34, height: 20, borderRadius: 10, padding: 2, justifyContent: "center", alignItems: dailyQuestLimitEnabled ? "flex-end" : "flex-start", backgroundColor: dailyQuestLimitEnabled ? nova.blue : t.border }}><View style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: "#ffffff" }} /></View>}
             </Pressable> : null}
             {canManageAdmins ? <Pressable
@@ -2312,19 +2074,19 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                 opacity: updatingIntro ? 0.6 : pressed ? 0.86 : 1,
               })}
             >
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 9 }}><Ionicons name="play-circle-outline" size={20} color={introEnabled ? nova.blue : t.muted} />{iconOnlySidebarControl ? null : <View><Text style={{ color: t.text, fontSize: 13, fontWeight: "900" }}>App intro</Text><Text style={{ color: t.muted, fontSize: 11, fontWeight: "700" }}>{introEnabled ? "On · shown at launch" : "Off · skipped at launch"}</Text></View>}</View>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 9 }}><Ionicons name="play-circle-outline" size={20} color={introEnabled ? nova.blue : t.muted} />{iconOnlySidebarControl ? null : <View><Text style={{ color: t.text, fontSize: 13, fontWeight: "600" }}>App intro</Text><Text style={{ color: t.muted, fontSize: 11, fontWeight: "500" }}>{introEnabled ? "On · shown at launch" : "Off · skipped at launch"}</Text></View>}</View>
               {iconOnlySidebarControl ? null : <View style={{ width: 34, height: 20, borderRadius: 10, padding: 2, justifyContent: "center", alignItems: introEnabled ? "flex-end" : "flex-start", backgroundColor: introEnabled ? nova.blue : t.border }}><View style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: "#ffffff" }} /></View>}
             </Pressable> : null}
             {collapsedRail ? null : (
-              <Text style={{ color: t.muted, fontSize: 15, fontWeight: "800" }}>{membership ? `${membership.role} access` : checkingRole ? "Checking access" : "No access"}</Text>
+              <Text style={{ color: t.muted, fontSize: 15, fontWeight: "600" }}>{membership ? `${membership.role} access` : checkingRole ? "Checking access" : "No access"}</Text>
             )}
             {renderSidebarAction(mode === "dark" ? "Light Mode" : "Dark Mode", mode === "dark" ? "sunny-outline" : "moon-outline", () => setMode((current) => current === "dark" ? "light" : "dark"))}
             {renderSidebarAction("Logout", "log-out-outline", handleLogout)}
-          </View>
+          </ScrollView>
         </View> : null}
 
         <View style={{ flex: 1 }}>
-          <View style={{ minHeight: 74, borderBottomWidth: 1, borderBottomColor: t.border, backgroundColor: t.shell, paddingHorizontal: compact ? 18 : 30, flexDirection: "row", alignItems: "center", gap: 18 }}>
+          <View style={{ minHeight: 68, borderBottomWidth: 1, borderBottomColor: t.border, backgroundColor: t.shell, paddingHorizontal: compact ? 18 : 30, flexDirection: "row", alignItems: "center", gap: 18 }}>
             {mobileNavigation ? (
               <Pressable
                 accessibilityRole="button"
@@ -2337,40 +2099,40 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
             ) : null}
             <View style={{ flex: 1, gap: 3 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                <Text style={{ color: t.text, fontSize: 19, fontWeight: "900" }}>Welcome back,</Text>
+                <Text style={{ color: t.text, fontSize: 14, fontWeight: "500" }}>Welcome back,</Text>
                 <Pressable
                   disabled={!needsAdminName || !canManageProfile}
                   onPress={() => navigateAwayFromAdminDetail("/admin/profile")}
                   style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
                 >
-                  <Text style={{ color: needsAdminName ? t.activeText : t.text, fontSize: 19, fontWeight: "900" }}>{adminName}</Text>
+                  <Text style={{ color: needsAdminName ? t.activeText : t.text, fontSize: 14, fontWeight: "500" }}>{adminName}</Text>
                   {needsAdminName ? <Ionicons name="pencil-outline" size={17} color={t.activeText} /> : null}
                 </Pressable>
               </View>
-              <Text style={{ color: t.muted, fontSize: 13, fontWeight: "700" }}>Build the quests people will actually remember.</Text>
+              <Text style={{ color: t.muted, fontSize: 13, fontWeight: "500" }}>QuestLife workspace</Text>
             </View>
             {canViewInbox ? (
-              <Pressable onPress={() => navigateAwayFromAdminDetail("/admin/inbox")} style={{ width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" }}>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Inbox, ${unreadCount} unread`} onPress={() => navigateAwayFromAdminDetail("/admin/inbox")} style={{ width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" }}>
                 <Ionicons name={unreadCount ? "notifications" : "notifications-outline"} size={23} color={t.muted} />
                 {unreadCount ? (
                   <View style={{ position: "absolute", right: 8, top: 8, minWidth: 16, height: 16, borderRadius: 8, backgroundColor: nova.red, alignItems: "center", justifyContent: "center", paddingHorizontal: 4 }}>
-                    <Text style={{ color: "#ffffff", fontSize: 10, fontWeight: "900" }}>{unreadCount}</Text>
+                    <Text style={{ color: "#ffffff", fontSize: 10, fontWeight: "600" }}>{unreadCount}</Text>
                   </View>
                 ) : null}
               </Pressable>
             ) : null}
           </View>
 
-          <ScrollView contentContainerStyle={{ padding: compact ? 18 : 36, paddingBottom: 60 }}>
-            <MotionFrame motionKey={adminMotionKey} reducedMotion={reducedMotion} style={{ gap: 26 }}>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: mobileNavigation ? 16 : 28, paddingBottom: 64 }}>
+            <MotionFrame motionKey={adminMotionKey} reducedMotion={reducedMotion} style={{ gap: 24, width: "100%", maxWidth: 1480, alignSelf: "center" }}>
             <View style={{ flexDirection: compact ? "column" : "row", justifyContent: "space-between", gap: 16 }}>
               <View style={{ gap: 8, flex: 1 }}>
-                <Text style={{ color: t.text, fontSize: compact ? 32 : 42, fontWeight: "900", letterSpacing: 0 }}>{currentTitle}</Text>
-                <Text style={{ color: t.muted, fontSize: 17, fontWeight: "600" }}>{currentSubtitle}</Text>
+                <Text style={{ color: t.text, fontSize: compact ? 26 : 30, fontWeight: "600", letterSpacing: 0 }}>{currentTitle}</Text>
+                <Text style={{ color: t.muted, fontSize: 14, lineHeight: 22, fontWeight: "400", maxWidth: 680 }}>{currentSubtitle}</Text>
               </View>
               <View style={{ alignItems: compact ? "flex-start" : "flex-end", gap: 10 }}>
                 {view === "all" && canCreateDraft ? <ActionButton icon="add" label="New Draft" onPress={() => router.push("/admin/create")} t={t} /> : null}
-                {view === "admins" && canManageAdmins && adminManagementMode === "list" ? (
+                {view === "admins" && canManageAdmins && adminManagementMode === "list" && !issuedInvite ? (
                   <ActionButton icon="person-add-outline" label="Invite admin" onPress={() => setAdminManagementMode("invite")} t={t} />
                 ) : null}
               </View>
@@ -2386,21 +2148,19 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
               <>
                 {(view === "published" || view === "all") && !loadingContent ? (
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 18 }}>
-                  <MotionFrame motionKey={adminMotionKey} delay={0} reducedMotion={reducedMotion} style={{ flex: 1, minWidth: 210 }}><QuestStatCard icon="rocket-outline" label="Published" value={stats.published} tint={nova.blue} t={t} /></MotionFrame>
-                  <MotionFrame motionKey={adminMotionKey} delay={35} reducedMotion={reducedMotion} style={{ flex: 1, minWidth: 210 }}><QuestStatCard icon="document-text-outline" label="Drafts" value={stats.draft} tint={nova.orange} t={t} /></MotionFrame>
-                  <MotionFrame motionKey={adminMotionKey} delay={70} reducedMotion={reducedMotion} style={{ flex: 1, minWidth: 210 }}><QuestStatCard icon="shield-checkmark-outline" label="In Review" value={stats.inReview} tint={nova.violet} t={t} /></MotionFrame>
-                  <MotionFrame motionKey={adminMotionKey} delay={105} reducedMotion={reducedMotion} style={{ flex: 1, minWidth: 210 }}><QuestStatCard icon="archive-outline" label="Archived" value={stats.archived} tint={nova.red} t={t} /></MotionFrame>
+                  <MotionFrame motionKey={adminMotionKey} delay={0} reducedMotion={reducedMotion} style={{ flex: 1, minWidth: 140 }}><QuestStatCard icon="rocket-outline" label="Published" value={stats.published} tint={nova.blue} t={t} /></MotionFrame>
+                  <MotionFrame motionKey={adminMotionKey} delay={35} reducedMotion={reducedMotion} style={{ flex: 1, minWidth: 140 }}><QuestStatCard icon="document-text-outline" label="Drafts" value={stats.draft} tint={nova.orange} t={t} /></MotionFrame>
+                  <MotionFrame motionKey={adminMotionKey} delay={70} reducedMotion={reducedMotion} style={{ flex: 1, minWidth: 140 }}><QuestStatCard icon="shield-checkmark-outline" label="In Review" value={stats.inReview} tint={nova.violet} t={t} /></MotionFrame>
+                  <MotionFrame motionKey={adminMotionKey} delay={105} reducedMotion={reducedMotion} style={{ flex: 1, minWidth: 140 }}><QuestStatCard icon="archive-outline" label="Archived" value={stats.archived} tint={nova.red} t={t} /></MotionFrame>
                 </View>
                 ) : null}
-
-                {message ? <MotionFrame motionKey={`message:${message}`} reducedMotion={reducedMotion}><Text style={{ color: nova.green, fontWeight: "900" }}>{message}</Text></MotionFrame> : null}
-                {error ? <MotionFrame motionKey={`error:${error}`} reducedMotion={reducedMotion}><Text style={{ color: nova.red, fontWeight: "900" }}>{error}</Text></MotionFrame> : null}
 
                 {view === "published" || view === "all" ? (
                   (view === "published" ? canViewPublished : canViewAll) ? (
                   loadingContent ? <LoadingPanel label="Loading quest library..." reducedMotion={reducedMotion} t={t} /> :
                   <View style={{ gap: 14 }}>
-                    <View style={{ gap: 10 }}>
+                    <View style={{ gap: 12 }}>
+                      <SearchField value={questSearch} onChangeText={setQuestSearch} placeholder="Search quests by title, description or category" t={t} />
                       <FilterCarousel options={["All", ...categoryOptions]} t={t} value={categoryFilter} onChange={setCategoryFilter} />
                       {view === "all" ? (
                         <FilterCarousel options={statusFilterOptions} t={t} value={statusFilter} onChange={setStatusFilter} renderLabel={(status) => status === "all" ? "All Statuses" : statusLabel(status as QuestStatus)} />
@@ -2409,10 +2169,14 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                     <Panel t={t} style={{ overflow: "hidden" }}>
                       <View style={{ padding: 24, gap: 18 }}>
                         <View>
-                          <Text style={{ color: t.text, fontSize: 22, fontWeight: "900" }}>{view === "published" ? "Published Library" : "Quest Library"}</Text>
+                          <Text style={{ color: t.text, fontSize: 22, fontWeight: "600" }}>{view === "published" ? "Published Library" : "Quest Library"}</Text>
                           <Text style={{ color: t.muted, marginTop: 5, fontWeight: "600" }}>{visibleQuests.length} quests shown</Text>
                         </View>
                       </View>
+                      {!compact ? <View style={{ flexDirection: "row", gap: 18, paddingHorizontal: 24, paddingVertical: 12, backgroundColor: t.cardAlt }}>
+                        <Text style={{ flex: 1, color: t.faint, fontSize: 12 }}>Quest</Text>
+                        {[{ label: "Category", width: 160 }, { label: "Reward / duration", width: 130 }, { label: "Difficulty / author", width: 130 }, { label: "Status", width: 144 }].map(col => <Text key={col.label} style={{ width: col.width, color: t.faint, fontSize: 12 }}>{col.label}</Text>)}
+                      </View> : null}
                       {visibleQuests.length ? visibleQuests.map((quest) => (
                         <QuestRow compact={compact} key={quest.id} quest={quest} t={t} featuredDate={featuredDatesByQuest[quest.id]} onPress={() => router.push(`/admin/quest/${quest.id}`)} />
                       )) : (
@@ -2430,33 +2194,33 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                 {view === "announcements" ? (
                   canManageAdmins ? (
                     <View style={{ flexDirection: compact ? "column" : "row", gap: 18, alignItems: "flex-start" }}>
-                      <Panel t={t} style={{ flex: 1, padding: 22, gap: 16 }}>
+                      <Panel t={t} style={{ flex: compact ? undefined : 1, width: compact ? "100%" : undefined, minWidth: 0, padding: 24, gap: 16 }}>
                         <View style={{ gap: 5 }}>
-                          <Text style={{ color: t.text, fontSize: 21, fontWeight: "900" }}>New announcement</Text>
-                          <Text style={{ color: t.muted, fontWeight: "700", lineHeight: 20 }}>Publishing replaces the current announcement and opens a dismissible popup for people using the mobile app.</Text>
+                          <Text style={{ color: t.text, fontSize: 21, fontWeight: "600" }}>New announcement</Text>
+                          <Text style={{ color: t.muted, fontWeight: "500", lineHeight: 20 }}>Publishing replaces the current announcement and opens a dismissible popup for people using the mobile app.</Text>
                         </View>
                         <Field label="Title" maxLength={90} onChangeText={setAnnouncementTitle} placeholder="A quick update for QuestLife" t={t} value={announcementTitle} />
                         <Field label="Message" maxLength={900} multiline onChangeText={setAnnouncementBody} placeholder="Write the announcement everyone should see." t={t} value={announcementBody} />
                         <ActionButton disabled={saving || !announcementTitle.trim() || !announcementBody.trim()} icon="megaphone-outline" label={saving ? "Publishing..." : "Publish to everyone"} onPress={handlePublishAnnouncement} t={t} />
                       </Panel>
-                      <Panel t={t} style={{ flex: 1, padding: 0, overflow: "hidden" }}>
+                      <Panel t={t} style={{ flex: compact ? undefined : 1, width: compact ? "100%" : undefined, minWidth: 0, padding: 0, overflow: "hidden" }}>
                         <View style={{ padding: 22, gap: 5 }}>
-                          <Text style={{ color: t.text, fontSize: 21, fontWeight: "900" }}>Announcement history</Text>
-                          <Text style={{ color: t.muted, fontWeight: "700" }}>{announcements.length ? `${announcements.length} published` : "No announcements yet"}</Text>
+                          <Text style={{ color: t.text, fontSize: 21, fontWeight: "600" }}>Announcement history</Text>
+                          <Text style={{ color: t.muted, fontWeight: "500" }}>{announcements.length ? `${announcements.length} published` : "No announcements yet"}</Text>
                         </View>
                         {announcements.length ? announcements.map((announcement) => (
                           <View key={announcement.id} style={{ borderTopWidth: 1, borderTopColor: t.border, padding: 18, gap: 8 }}>
                             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-                              <Text numberOfLines={1} style={{ color: t.text, flex: 1, fontSize: 16, fontWeight: "900" }}>{announcement.title}</Text>
-                              <Text style={{ color: announcement.isActive ? nova.greenText : t.faint, fontSize: 11, fontWeight: "900", textTransform: "uppercase" }}>{announcement.isActive ? "Live" : "Ended"}</Text>
+                              <Text numberOfLines={1} style={{ color: t.text, flex: 1, fontSize: 16, fontWeight: "600" }}>{announcement.title}</Text>
+                              <Text style={{ color: announcement.isActive ? nova.greenText : t.faint, fontSize: 11, fontWeight: "600", textTransform: "uppercase" }}>{announcement.isActive ? "Live" : "Ended"}</Text>
                             </View>
-                            <Text style={{ color: t.muted, fontWeight: "700", lineHeight: 20 }}>{announcement.body}</Text>
+                            <Text style={{ color: t.muted, fontWeight: "500", lineHeight: 20 }}>{announcement.body}</Text>
                             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-                              <Text style={{ color: t.faint, fontSize: 12, fontWeight: "700" }}>{formatDate(announcement.createdAt)}</Text>
-                              {announcement.isActive ? <Pressable accessibilityRole="button" disabled={saving} onPress={() => handleDeactivateAnnouncement(announcement.id)} style={{ paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8, borderWidth: 1, borderColor: "rgba(239,68,68,0.38)" }}><Text style={{ color: nova.red, fontSize: 12, fontWeight: "900" }}>End</Text></Pressable> : null}
+                              <Text style={{ color: t.faint, fontSize: 12, fontWeight: "500" }}>{formatDate(announcement.createdAt)}</Text>
+                              {announcement.isActive ? <Pressable accessibilityRole="button" disabled={saving} onPress={() => handleDeactivateAnnouncement(announcement.id)} style={{ paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8, borderWidth: 1, borderColor: "rgba(239,68,68,0.38)" }}><Text style={{ color: nova.red, fontSize: 12, fontWeight: "600" }}>End</Text></Pressable> : null}
                             </View>
                           </View>
-                        )) : <View style={{ padding: 22 }}><Text style={{ color: t.muted, fontWeight: "700" }}>Your published announcements will appear here.</Text></View>}
+                        )) : <View style={{ padding: 22 }}><Text style={{ color: t.muted, fontWeight: "500" }}>Your published announcements will appear here.</Text></View>}
                       </Panel>
                     </View>
                   ) : <EmptyPanel icon="lock-closed-outline" title="Announcement access required" body="Only super admins can publish an app-wide announcement." t={t} />
@@ -2465,7 +2229,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                 {view === "create" ? (
                   canCreateDraft ? (
                   <View style={{ flexDirection: compact ? "column" : "row", gap: 22, alignItems: "flex-start" }}>
-                    <Panel t={t} style={{ flex: 1.4, padding: 24, gap: 22 }}>
+                    <Panel t={t} style={{ flex: compact ? undefined : 1.4, width: compact ? "100%" : undefined, minWidth: 0, padding: mobileNavigation ? 16 : 24, gap: 22 }}>
                       <QuestForm compact={compact} form={draftForm} onChange={setDraftForm} t={t} />
                       <View style={{ flexDirection: compact ? "column" : "row", gap: 12 }}>
                         <View style={{ flex: 1 }}>
@@ -2476,7 +2240,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                         </View>
                       </View>
                     </Panel>
-                    <Panel t={t} style={{ flex: 1, padding: 22 }}>
+                    <Panel t={t} style={{ width: compact ? "100%" : 360, flexShrink: 0, padding: 20 }}>
                       <QuestPreviewCard form={draftForm} t={t} />
                     </Panel>
                   </View>
@@ -2490,29 +2254,29 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                   loadingContent ? <LoadingPanel label="Loading quest details..." reducedMotion={reducedMotion} t={t} /> :
                   selectedQuest && detailForm ? (
                     <View style={{ flexDirection: compact ? "column" : "row", gap: 22, alignItems: "flex-start" }}>
-                      <Panel t={t} style={{ flex: 1.4, padding: 24, gap: 20 }}>
+                      <Panel t={t} style={{ flex: compact ? undefined : 1.4, width: compact ? "100%" : undefined, minWidth: 0, padding: mobileNavigation ? 16 : 24, gap: 20 }}>
                         <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 16, alignItems: "center" }}>
                           <View style={{ gap: 7, flex: 1 }}>
-                            <Text style={{ color: t.text, fontSize: 24, fontWeight: "900" }}>{selectedQuest.title}</Text>
-                            <Text style={{ color: t.muted, fontWeight: "700" }}>Created by {selectedQuest.createdByLabel} · Updated {formatDate(selectedQuest.updatedAt)}</Text>
+                            <Text style={{ color: t.text, fontSize: 24, fontWeight: "600" }}>{selectedQuest.title}</Text>
+                            <Text style={{ color: t.muted, fontWeight: "500" }}>Created by {selectedQuest.createdByLabel} · Updated {formatDate(selectedQuest.updatedAt)}</Text>
                           </View>
                           <StatusPill status={selectedQuest.status} t={t} />
                         </View>
                         {selectedQuest.reviewNote ? (
                           <Panel t={t} style={{ padding: 16, borderColor: "rgba(249,115,22,0.34)", backgroundColor: t.mode === "dark" ? "#231a12" : "#fff7ed" }}>
-                            <Text style={{ color: t.text, fontWeight: "900" }}>Review note</Text>
-                            <Text style={{ color: t.muted, marginTop: 6, fontWeight: "700", lineHeight: 20 }}>{selectedQuest.reviewNote}</Text>
+                            <Text style={{ color: t.text, fontWeight: "600" }}>Review note</Text>
+                            <Text style={{ color: t.muted, marginTop: 6, fontWeight: "500", lineHeight: 20 }}>{selectedQuest.reviewNote}</Text>
                           </Panel>
                         ) : null}
                         {selectedQuest.status === "archived" ? (
                           <Panel t={t} style={{ padding: 16, borderColor: "rgba(239,68,68,0.34)" }}>
-                            <Text style={{ color: t.text, fontWeight: "900" }}>Archived quests are locked</Text>
-                            <Text style={{ color: t.muted, marginTop: 6, fontWeight: "700" }}>Move this quest back to draft before editing content.</Text>
+                            <Text style={{ color: t.text, fontWeight: "600" }}>Archived quests are locked</Text>
+                            <Text style={{ color: t.muted, marginTop: 6, fontWeight: "500" }}>Move this quest back to draft before editing content.</Text>
                           </Panel>
                         ) : null}
                         <QuestForm archived={selectedQuest.status === "archived"} compact={compact} form={detailForm} onChange={setDetailForm} t={t} />
                         <View style={{ gap: 12 }}>
-                          <Text style={{ color: t.faint, fontSize: 12, fontWeight: "900", letterSpacing: 1.3, textTransform: "uppercase" }}>Status actions</Text>
+                          <Text style={{ color: t.faint, fontSize: 12, fontWeight: "600", letterSpacing: 0.2 }}>Status actions</Text>
                           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
                             {selectedQuest.status === "archived" ? (
                               <ActionButton disabled={saving} icon="document-text-outline" label="Move to Draft" onPress={() => updateSelectedQuest("draft")} secondary t={t} />
@@ -2521,7 +2285,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                               <ActionButton disabled={saving} icon="paper-plane-outline" label="Send Review" onPress={() => updateSelectedQuest("in_review")} secondary t={t} />
                             ) : null}
                             {selectedQuest.status === "draft" ? (
-                              <ActionButton disabled={saving} icon="trash-outline" label="Delete Draft" onPress={deleteSelectedDraft} secondary t={t} />
+                              <ActionButton disabled={saving} icon="trash-outline" label="Delete Draft" onPress={() => alert("Delete draft?", `Delete “${selectedQuest.title}”? This cannot be undone.`, [{ text: "Cancel", style: "cancel" }, { text: "Delete draft", style: "destructive", onPress: deleteSelectedDraft }])} danger t={t} />
                             ) : null}
                             {selectedQuest.status === "published" ? (
                               <ActionButton disabled={saving} icon="archive-outline" label="Archive" onPress={() => updateSelectedQuest("archived")} secondary t={t} />
@@ -2530,7 +2294,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                         </View>
                         <ActionButton disabled={saving || selectedQuest.status === "archived"} icon="save-outline" label={saving ? "Saving..." : "Save Quest Changes"} onPress={() => updateSelectedQuest()} t={t} />
                       </Panel>
-                      <Panel t={t} style={{ flex: 1, padding: 22 }}>
+                      <Panel t={t} style={{ width: compact ? "100%" : 360, flexShrink: 0, padding: 20 }}>
                         <QuestPreviewCard form={detailForm} t={t} />
                       </Panel>
                     </View>
@@ -2550,8 +2314,8 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                         <View style={{ flexDirection: compact ? "column" : "row", gap: 18, alignItems: "flex-start" }}>
                           <Panel t={t} style={{ width: compact ? "100%" : 360, overflow: "hidden" }}>
                             <View style={{ padding: 18, gap: 5 }}>
-                              <Text style={{ color: t.text, fontSize: 20, fontWeight: "900" }}>Review Requests</Text>
-                              <Text style={{ color: t.muted, fontWeight: "700" }}>{reviewQuests.length} quests waiting</Text>
+                              <Text style={{ color: t.text, fontSize: 20, fontWeight: "600" }}>Review Requests</Text>
+                              <Text style={{ color: t.muted, fontWeight: "500" }}>{reviewQuests.length} quests waiting</Text>
                             </View>
                             {reviewQuests.map((quest) => {
                               const active = selectedReviewQuest.id === quest.id;
@@ -2568,45 +2332,45 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                                     gap: 8,
                                   }}
                                 >
-                                  <Text style={{ color: active ? t.activeText : t.text, fontSize: 16, fontWeight: "900" }}>{quest.title}</Text>
-                                  <Text numberOfLines={2} style={{ color: t.muted, fontWeight: "700", lineHeight: 19 }}>{quest.description}</Text>
-                                  <Text style={{ color: t.faint, fontSize: 12, fontWeight: "800" }}>{quest.createdByLabel} · {quest.category} · +{quest.xp} XP</Text>
+                                  <Text style={{ color: active ? t.activeText : t.text, fontSize: 16, fontWeight: "600" }}>{quest.title}</Text>
+                                  <Text numberOfLines={2} style={{ color: t.muted, fontWeight: "500", lineHeight: 19 }}>{quest.description}</Text>
+                                  <Text style={{ color: t.faint, fontSize: 12, fontWeight: "600" }}>{quest.createdByLabel} · {quest.category} · +{quest.xp} XP</Text>
                                 </Pressable>
                               );
                             })}
                           </Panel>
-                          <Panel t={t} style={{ flex: 1, padding: 22, gap: 18 }}>
-                            <View style={{ flexDirection: compact ? "column" : "row", gap: 22, alignItems: "flex-start" }}>
-                              <View style={{ flex: 1, gap: 12 }}>
+                          <Panel t={t} style={{ flex: compact ? undefined : 1, width: compact ? "100%" : undefined, minWidth: 0, padding: 24, gap: 18 }}>
+                            <View style={{ flexDirection: width < 1600 ? "column" : "row", gap: 24, alignItems: "stretch" }}>
+                              <View style={{ flex: 1, minWidth: 0, gap: 12 }}>
                                 <StatusPill status={selectedReviewQuest.status} t={t} />
-                                <Text style={{ color: t.text, fontSize: 28, fontWeight: "900" }}>{selectedReviewQuest.title}</Text>
-                                <Text style={{ color: t.muted, fontWeight: "700", lineHeight: 22 }}>{selectedReviewQuest.description}</Text>
+                                <Text style={{ color: t.text, fontSize: 28, fontWeight: "600" }}>{selectedReviewQuest.title}</Text>
+                                <Text style={{ color: t.muted, fontWeight: "500", lineHeight: 22 }}>{selectedReviewQuest.description}</Text>
                                 <Panel t={t} style={{ padding: 16, gap: 10 }}>
-                                  <Text style={{ color: t.text, fontWeight: "900" }}>Quest Info</Text>
-                                  <Text style={{ color: t.muted, fontWeight: "700" }}>Submitted by {selectedReviewQuest.createdByLabel}</Text>
-                                  <Text style={{ color: t.muted, fontWeight: "700" }}>{selectedReviewQuest.category} · {selectedReviewQuest.difficulty} · +{selectedReviewQuest.xp} XP · {selectedReviewQuest.timeLabel}</Text>
-                                  <Text style={{ color: t.faint, fontWeight: "700" }}>Updated {formatDate(selectedReviewQuest.updatedAt)}</Text>
+                                  <Text style={{ color: t.text, fontWeight: "600" }}>Quest Info</Text>
+                                  <Text style={{ color: t.muted, fontWeight: "500" }}>Submitted by {selectedReviewQuest.createdByLabel}</Text>
+                                  <Text style={{ color: t.muted, fontWeight: "500" }}>{selectedReviewQuest.category} · {selectedReviewQuest.difficulty} · +{selectedReviewQuest.xp} XP · {selectedReviewQuest.timeLabel}</Text>
+                                  <Text style={{ color: t.faint, fontWeight: "500" }}>Updated {formatDate(selectedReviewQuest.updatedAt)}</Text>
                                 </Panel>
                                 <Panel t={t} style={{ padding: 16, gap: 12 }}>
-                                  <Text style={{ color: t.text, fontWeight: "900" }}>Steps</Text>
+                                  <Text style={{ color: t.text, fontWeight: "600" }}>Steps</Text>
                                   {selectedReviewQuest.steps.map((step, index) => (
-                                    <Text key={`${step}-${index}`} style={{ color: t.muted, fontWeight: "700", lineHeight: 20 }}>{index + 1}. {step}</Text>
+                                    <Text key={`${step}-${index}`} style={{ color: t.muted, fontWeight: "500", lineHeight: 20 }}>{index + 1}. {step}</Text>
                                   ))}
                                 </Panel>
                               </View>
-                              <View style={{ width: compact ? "100%" : 360 }}>
+                              <View style={{ width: width < 1600 ? "100%" : 360 }}>
                                 <QuestPreviewCard form={asForm(selectedReviewQuest)} t={t} />
                               </View>
                             </View>
                             {denyQuest?.id === selectedReviewQuest.id ? (
-                              <DenyReviewPanel note={denyNote} onChangeNote={setDenyNote} onCancel={() => setDenyQuest(null)} onDeny={denyPublication} t={t} />
+                              <DenyReviewPanel saving={saving} note={denyNote} onChangeNote={setDenyNote} onCancel={() => setDenyQuest(null)} onDeny={denyPublication} t={t} />
                             ) : (
                               <View style={{ flexDirection: compact ? "column" : "row", gap: 12 }}>
                                 <View style={{ flex: 1 }}>
-                                  <ActionButton icon="close-circle-outline" label="Deny with Report" onPress={() => { setDenyQuest(selectedReviewQuest); setDenyNote(""); }} secondary t={t} />
+                                  <ActionButton disabled={saving} icon="close-circle-outline" label="Deny with Report" onPress={() => { setDenyQuest(selectedReviewQuest); setDenyNote(""); }} secondary t={t} />
                                 </View>
                                 <View style={{ flex: 1 }}>
-                                  <ActionButton icon="checkmark-circle-outline" label="Approve and Publish" onPress={() => approveQuest(selectedReviewQuest)} t={t} />
+                                  <ActionButton disabled={saving} icon="checkmark-circle-outline" label="Approve and Publish" onPress={() => approveQuest(selectedReviewQuest)} t={t} />
                                 </View>
                               </View>
                             )}
@@ -2625,8 +2389,8 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                     <View style={{ flexDirection: adventureSplitLayout ? "row" : "column", gap: 18, alignItems: "flex-start" }}>
                       <Panel t={t} style={{ width: adventureSplitLayout ? 340 : "100%", overflow: "hidden", flexShrink: 0 }}>
                         <View style={{ padding: 18, gap: 5 }}>
-                          <Text style={{ color: t.text, fontSize: 20, fontWeight: "900" }}>Pack Library</Text>
-                          <Text style={{ color: t.muted, fontWeight: "700" }}>{adventurePacks.length} collections</Text>
+                          <Text style={{ color: t.text, fontSize: 20, fontWeight: "600" }}>Pack Library</Text>
+                          <Text style={{ color: t.muted, fontWeight: "500" }}>{adventurePacks.length} collections</Text>
                         </View>
                         {adventurePacks.length ? adventurePacks.map((pack) => {
                           const active = selectedPackId === pack.id;
@@ -2648,14 +2412,14 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                                 <Text style={{ fontSize: 22 }}>{pack.icon}</Text>
                               </View>
                               <View style={{ flex: 1, gap: 4 }}>
-                                <Text numberOfLines={1} style={{ color: active ? t.activeText : t.text, fontSize: 16, fontWeight: "900" }}>{pack.title}</Text>
-                                <Text style={{ color: t.muted, fontSize: 12, fontWeight: "700" }}>{pack.questCount} quests · {statusLabel(pack.status)}</Text>
+                                <Text numberOfLines={1} style={{ color: active ? t.activeText : t.text, fontSize: 16, fontWeight: "600" }}>{pack.title}</Text>
+                                <Text style={{ color: t.muted, fontSize: 12, fontWeight: "500" }}>{pack.questCount} quests · {statusLabel(pack.status)}</Text>
                               </View>
                             </Pressable>
                           );
                         }) : (
                           <View style={{ padding: 18 }}>
-                            <Text style={{ color: t.muted, fontWeight: "700" }}>No packs created yet.</Text>
+                            <Text style={{ color: t.muted, fontWeight: "500" }}>No packs created yet.</Text>
                           </View>
                         )}
                         <View style={{ padding: 18, borderTopColor: t.border, borderTopWidth: 1 }}>
@@ -2677,11 +2441,11 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                           <Panel t={t} style={{ flex: 1, width: adventurePreviewInline ? undefined : "100%", padding: 22, gap: 20 }}>
                             <View style={{ gap: 12 }}>
                               <FormSectionLabel t={t}>Pack basics</FormSectionLabel>
-                              <View style={{ flexDirection: compact ? "column" : "row", gap: 14 }}>
-                                <View style={{ flex: 1, minWidth: compact ? undefined : 260 }}>
+                              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
+                                <View style={{ flex: 1, minWidth: compact ? 180 : 240 }}>
                                   <Field label="Title" t={t} value={packForm.title} onChangeText={(title) => setPackForm((current) => ({ ...current, title }))} placeholder="City Weekend Starter" />
                                 </View>
-                                <View style={{ flex: 1, minWidth: compact ? undefined : 260 }}>
+                                <View style={{ flex: 1, minWidth: compact ? 180 : 240 }}>
                                   <Field label="Subtitle" t={t} value={packForm.subtitle} onChangeText={(subtitle) => setPackForm((current) => ({ ...current, subtitle }))} placeholder="A polished set of quests" />
                                 </View>
                               </View>
@@ -2712,8 +2476,8 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                             <View style={{ gap: 12 }}>
                               <View style={{ flexDirection: compact ? "column" : "row", justifyContent: "space-between", gap: 12, alignItems: compact ? "stretch" : "center" }}>
                                 <View style={{ flex: 1, gap: 4 }}>
-                                  <Text style={{ color: t.text, fontSize: 18, fontWeight: "900" }}>Quests</Text>
-                                  <Text style={{ color: t.muted, fontWeight: "700" }}>{packForm.questIds.length} selected from published quests</Text>
+                                  <Text style={{ color: t.text, fontSize: 18, fontWeight: "600" }}>Quests</Text>
+                                  <Text style={{ color: t.muted, fontWeight: "500" }}>{packForm.questIds.length} selected from published quests</Text>
                                 </View>
                                 <View style={{ width: compact ? "100%" : 340, maxWidth: "100%" }}>
                                   <SearchField value={packSearch} onChangeText={setPackSearch} placeholder="Search quests..." t={t} />
@@ -2731,7 +2495,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                                     />
                                   )) : (
                                     <View style={{ padding: 18 }}>
-                                      <Text style={{ color: t.muted, fontWeight: "700" }}>No published quests match that search.</Text>
+                                      <Text style={{ color: t.muted, fontWeight: "500" }}>No published quests match that search.</Text>
                                     </View>
                                   )}
                                 </ScrollView>
@@ -2771,8 +2535,8 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                       <Panel t={t} style={{ padding: 18, gap: 14 }}>
                         <View style={{ flexDirection: compact ? "column" : "row", justifyContent: "space-between", gap: 14, alignItems: compact ? "flex-start" : "center" }}>
                           <View style={{ gap: 5 }}>
-                            <Text style={{ color: t.text, fontSize: 20, fontWeight: "900" }}>Daily Lineup</Text>
-                            <Text style={{ color: t.muted, fontWeight: "700" }}>{featuredQuestIds.length}/6 quests selected for {featuredDate}</Text>
+                            <Text style={{ color: t.text, fontSize: 20, fontWeight: "600" }}>Daily Lineup</Text>
+                            <Text style={{ color: t.muted, fontWeight: "500" }}>{featuredQuestIds.length}/6 quests selected for {featuredDate}</Text>
                           </View>
                           {isFeaturedPast ? (
                             <Pill t={t} tone={{ bg: "rgba(249,115,22,0.14)", text: nova.orange, border: "rgba(249,115,22,0.32)" }}>Read-only past date</Pill>
@@ -2797,8 +2561,8 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                                   gap: 3,
                                 }}
                               >
-                                <Text style={{ color: active ? t.activeText : past ? t.faint : t.text, fontSize: 13, fontWeight: "900" }}>{date}</Text>
-                                <Text style={{ color: date === today ? nova.blue : t.faint, fontSize: 10, fontWeight: "900" }}>{date === today ? "TODAY" : past ? "PAST" : "UPCOMING"}</Text>
+                                <Text style={{ color: active ? t.activeText : past ? t.faint : t.text, fontSize: 13, fontWeight: "600" }}>{date}</Text>
+                                <Text style={{ color: date === today ? nova.blue : t.faint, fontSize: 10, fontWeight: "600" }}>{date === today ? "TODAY" : past ? "PAST" : "UPCOMING"}</Text>
                               </Pressable>
                             );
                           })}
@@ -2808,19 +2572,19 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                       <View style={{ flexDirection: compact ? "column" : "row", gap: 18, alignItems: "flex-start" }}>
                         <Panel t={t} style={{ width: compact ? "100%" : 400, overflow: "hidden" }}>
                           <View style={{ padding: 18, gap: 5 }}>
-                            <Text style={{ color: t.text, fontSize: 20, fontWeight: "900" }}>Selected Order</Text>
-                            <Text style={{ color: t.muted, fontWeight: "700" }}>Appears in this sequence inside Explore.</Text>
+                            <Text style={{ color: t.text, fontSize: 20, fontWeight: "600" }}>Selected Order</Text>
+                            <Text style={{ color: t.muted, fontWeight: "500" }}>Appears in this sequence inside Explore.</Text>
                           </View>
                           {featuredQuestIds.length ? featuredQuestIds.map((id, index) => {
                             const quest = publishedQuests.find((item) => item.id === id);
                             if (!quest) return null;
                             return (
                               <View key={id} style={{ borderTopColor: t.border, borderTopWidth: 1, flexDirection: "row", alignItems: "center", gap: 12, padding: 16 }}>
-                                <Text style={{ color: nova.blue, width: 24, fontSize: 16, fontWeight: "900" }}>{index + 1}</Text>
+                                <Text style={{ color: nova.blue, width: 24, fontSize: 16, fontWeight: "600" }}>{index + 1}</Text>
                                 <View style={{ width: 4, height: 36, borderRadius: 999, backgroundColor: quest.color }} />
                                 <View style={{ flex: 1, gap: 4 }}>
-                                  <Text numberOfLines={1} style={{ color: t.text, fontSize: 15, fontWeight: "900" }}>{quest.title}</Text>
-                                  <Text style={{ color: t.muted, fontSize: 12, fontWeight: "700" }}>{quest.category} · +{quest.xp} XP</Text>
+                                  <Text numberOfLines={1} style={{ color: t.text, fontSize: 15, fontWeight: "600" }}>{quest.title}</Text>
+                                  <Text style={{ color: t.muted, fontSize: 12, fontWeight: "500" }}>{quest.category} · +{quest.xp} XP</Text>
                                 </View>
                                 {!isFeaturedPast && canDeleteContent ? (
                                   <Pressable
@@ -2843,17 +2607,17 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                             );
                           }) : (
                             <View style={{ padding: 18 }}>
-                              <Text style={{ color: t.muted, fontWeight: "700" }}>No quests scheduled for this date yet.</Text>
+                              <Text style={{ color: t.muted, fontWeight: "500" }}>No quests scheduled for this date yet.</Text>
                             </View>
                           )}
                         </Panel>
 
-                        <Panel t={t} style={{ flex: 1, overflow: "hidden" }}>
+                        <Panel t={t} style={{ flex: compact ? undefined : 1, width: compact ? "100%" : undefined, minWidth: 0, overflow: "hidden" }}>
                           <View style={{ padding: 18, gap: 14 }}>
                             <View style={{ flexDirection: compact ? "column" : "row", justifyContent: "space-between", gap: 12 }}>
                               <View>
-                                <Text style={{ color: t.text, fontSize: 20, fontWeight: "900" }}>Published Quests</Text>
-                                <Text style={{ color: t.muted, marginTop: 4, fontWeight: "700" }}>Pick exactly 6 quests for the daily carousel.</Text>
+                                <Text style={{ color: t.text, fontSize: 20, fontWeight: "600" }}>Published Quests</Text>
+                                <Text style={{ color: t.muted, marginTop: 4, fontWeight: "500" }}>Pick exactly 6 quests for the daily carousel.</Text>
                               </View>
                               <View style={{ width: compact ? "100%" : 320 }}>
                                 <SearchField value={featuredSearch} onChangeText={setFeaturedSearch} placeholder="Search quests..." t={t} />
@@ -2880,7 +2644,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                                 />
                               )) : (
                                 <View style={{ padding: 18, borderTopColor: t.border, borderTopWidth: 1 }}>
-                                  <Text style={{ color: t.muted, fontWeight: "700" }}>No published quests match that search.</Text>
+                                  <Text style={{ color: t.muted, fontWeight: "500" }}>No published quests match that search.</Text>
                                 </View>
                               )}
                             </ScrollView>
@@ -2891,7 +2655,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                       {!isFeaturedPast ? (
                         <View style={{ gap: 10 }}>
                           {hasFeaturedBatch && !canDeleteContent ? (
-                            <Text style={{ color: t.muted, fontSize: 13, fontWeight: "700" }}>
+                            <Text style={{ color: t.muted, fontSize: 13, fontWeight: "500" }}>
                               Delete content permission is required to edit an existing featured batch.
                             </Text>
                           ) : null}
@@ -2915,13 +2679,18 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
 
                 {view === "admins" ? (
                   canManageAdmins ? (
+                    issuedInvite ? (
+                      <View style={{ maxWidth: 1120 }}>
+                        <InviteCodePanel key={issuedInvite.code} invite={issuedInvite} onDone={() => setIssuedInvite(null)} t={t} />
+                      </View>
+                    ) :
                     loadingOperations ? <LoadingPanel label="Loading admin users..." reducedMotion={reducedMotion} t={t} /> :
                     <View style={{ gap: 18, maxWidth: 1120 }}>
                       {adminManagementMode === "list" ? (
                         <Panel t={t} style={{ overflow: "hidden" }}>
                           <View style={{ padding: 22, gap: 5 }}>
-                            <Text style={{ color: t.text, fontSize: 22, fontWeight: "900" }}>Admin users</Text>
-                            <Text style={{ color: t.muted, fontWeight: "700" }}>Open an admin to review identity details and manage their tool access.</Text>
+                            <Text style={{ color: t.text, fontSize: 22, fontWeight: "600" }}>Admin users</Text>
+                            <Text style={{ color: t.muted, fontWeight: "500" }}>Open an admin to review identity details and manage their tool access.</Text>
                           </View>
                           {adminProfiles.map((profile) => (
                             <Pressable
@@ -2940,86 +2709,90 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                               })}
                             >
                               <View style={{ flex: 1, gap: 4 }}>
-                                <Text style={{ color: t.text, fontSize: 16, fontWeight: "900" }}>{profile.displayName || profile.email || "Unnamed admin"}</Text>
-                                <Text style={{ color: t.muted, fontSize: 13, fontWeight: "700" }}>{profile.email || profile.userId}</Text>
+                                <Text style={{ color: t.text, fontSize: 16, fontWeight: "600" }}>{profile.displayName || profile.email || "Unnamed admin"}</Text>
+                                <Text style={{ color: t.muted, fontSize: 13, fontWeight: "500" }}>{profile.email || profile.userId}</Text>
                               </View>
                               <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
                                 <Pill t={t} tone={profile.isActive
                                   ? { bg: "rgba(34,197,94,0.14)", text: "#15803d", border: "rgba(34,197,94,0.30)" }
                                   : { bg: "rgba(148,163,184,0.14)", text: t.muted, border: t.border }}
-                                >{profile.isActive ? "Active" : "Offline"}</Pill>
-                                <Text style={{ color: t.muted, fontSize: 13, fontWeight: "700" }}>Last active {formatDate(profile.lastLogin)}</Text>
-                                {profile.role !== "super_admin" ? (
-                                  <Pressable
-                                    accessibilityRole="button"
-                                    accessibilityLabel={`Delete ${profile.displayName || profile.email || "admin"}`}
-                                    onPress={(event) => {
-                                      event.stopPropagation();
-                                      handleDeleteAdmin(profile);
-                                    }}
-                                    style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center", borderRadius: 8, borderWidth: 1, borderColor: t.border, backgroundColor: t.cardAlt }}
-                                  >
-                                    <Ionicons name="trash-outline" size={18} color={nova.red} />
-                                  </Pressable>
-                                ) : null}
+                                >{profile.isActive ? "Active" : "Disabled"}</Pill>
+                                <Text style={{ color: t.muted, fontSize: 13, fontWeight: "500" }}>Last active {formatDate(profile.lastLogin)}</Text>
                                 <Ionicons name="chevron-forward" size={18} color={t.faint} />
                               </View>
                             </Pressable>
                           ))}
-                          {adminInvites.filter((invite) => invite.status === "pending").map((invite) => (
-                            <View key={invite.id} style={{ borderTopColor: t.border, borderTopWidth: 1, padding: 18, flexDirection: compact ? "column" : "row", gap: 14, alignItems: compact ? "flex-start" : "center" }}>
-                              <View style={{ flex: 1, gap: 4 }}>
-                                <Text style={{ color: t.text, fontSize: 16, fontWeight: "900" }}>{invite.email}</Text>
-                                <Text style={{ color: t.muted, fontSize: 13, fontWeight: "700" }}>Invitation expires {formatDate(invite.expiresAt)}</Text>
-                              </View>
-                              <Pill t={t} tone={{ bg: "rgba(37,99,235,0.12)", text: nova.blue, border: "rgba(37,99,235,0.28)" }}>Invite sent</Pill>
-                            </View>
-                          ))}
-                          {!adminProfiles.length && !adminInvites.length ? (
-                            <View style={{ padding: 22 }}><Text style={{ color: t.muted, fontWeight: "700" }}>No admin users yet. Send an invite to get started.</Text></View>
+                          {!adminProfiles.length ? (
+                            <View style={{ padding: 22 }}><Text style={{ color: t.muted, fontWeight: "500" }}>No admin users yet. Invite someone to get started.</Text></View>
                           ) : null}
                         </Panel>
+                      ) : null}
+
+                      {adminManagementMode === "list" ? (
+                        <PendingInvites
+                          busy={saving}
+                          compact={compact}
+                          invites={pendingInvites}
+                          onExtend={handleExtendInvite}
+                          onNewCode={handleReissueCode}
+                          onRevoke={handleRevokeInvite}
+                          t={t}
+                        />
                       ) : null}
 
                       {adminManagementMode === "detail" && selectedAdmin ? (
                         <Panel t={t} style={{ overflow: "hidden" }}>
                           <View style={{ paddingHorizontal: 22, paddingTop: 18, paddingBottom: 14, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-                            <Pressable onPress={returnToAdminList} style={{ flexDirection: "row", alignItems: "center", gap: 7, minHeight: 40 }}>
+                            <Pressable accessibilityRole="button" onPress={returnToAdminList} style={{ flexDirection: "row", alignItems: "center", gap: 7, minHeight: 44 }}>
                               <Ionicons name="arrow-back" size={18} color={t.muted} />
-                              <Text style={{ color: t.muted, fontWeight: "900" }}>All admin users</Text>
+                              <Text style={{ color: t.muted, fontWeight: "600" }}>All admin users</Text>
                             </Pressable>
                             {selectedAdmin.role !== "super_admin" ? (
-                              <Pressable onPress={() => handleDeleteAdmin(selectedAdmin)} style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center", borderRadius: 8, borderWidth: 1, borderColor: t.border, backgroundColor: t.cardAlt }}>
+                              <Pressable accessibilityRole="button" accessibilityLabel={`Remove admin access for ${selectedAdmin.displayName || selectedAdmin.email || "admin"}`} disabled={saving} onPress={() => handleDeleteAdmin(selectedAdmin)} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 8, borderWidth: 1, borderColor: t.border, backgroundColor: t.cardAlt }}>
                                 <Ionicons name="trash-outline" size={18} color={nova.red} />
                               </Pressable>
                             ) : null}
                           </View>
                           <ScrollView style={{ maxHeight: compact ? 520 : 600 }} contentContainerStyle={{ paddingHorizontal: 22, paddingBottom: 20, gap: 24 }}>
                             <View style={{ gap: 8 }}>
-                              <Text style={{ color: t.text, fontSize: 26, fontWeight: "900" }}>{selectedAdmin.displayName || "Unnamed admin"}</Text>
+                              <Text style={{ color: t.text, fontSize: 26, fontWeight: "600" }}>{selectedAdmin.displayName || "Unnamed admin"}</Text>
                               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
                                 <Pill t={t} tone={selectedAdmin.isActive
                                   ? { bg: "rgba(34,197,94,0.14)", text: "#15803d", border: "rgba(34,197,94,0.30)" }
                                   : { bg: "rgba(148,163,184,0.14)", text: t.muted, border: t.border }}
-                                >{selectedAdmin.isActive ? "Active" : "Offline"}</Pill>
+                                >{selectedAdmin.isActive ? "Active" : "Disabled"}</Pill>
                                 <Pill t={t}>{displayRole(selectedAdmin.role)}</Pill>
                               </View>
                             </View>
 
                             <View style={{ gap: 14 }}>
-                              <Text style={{ color: t.faint, fontSize: 12, fontWeight: "900", letterSpacing: 1.2, textTransform: "uppercase" }}>About this admin</Text>
+                              <Text style={{ color: t.faint, fontSize: 12, fontWeight: "600", letterSpacing: 1.2, textTransform: "uppercase" }}>About this admin</Text>
                               <View style={{ gap: 12 }}>
-                                <View style={{ gap: 4 }}><Text style={{ color: t.faint, fontSize: 12, fontWeight: "800" }}>FULL NAME</Text><Text style={{ color: t.text, fontWeight: "800" }}>{selectedAdmin.displayName || "Not provided"}</Text></View>
-                                <View style={{ gap: 4 }}><Text style={{ color: t.faint, fontSize: 12, fontWeight: "800" }}>EMAIL</Text><Text style={{ color: t.text, fontWeight: "800" }}>{selectedAdmin.email || "Not available"}</Text></View>
-                                <View style={{ gap: 4 }}><Text style={{ color: t.faint, fontSize: 12, fontWeight: "800" }}>DESCRIPTION</Text><Text style={{ color: t.muted, fontWeight: "700", lineHeight: 20 }}>{selectedAdmin.bio?.trim() || "No description has been added yet."}</Text></View>
-                                <View style={{ gap: 4 }}><Text style={{ color: t.faint, fontSize: 12, fontWeight: "800" }}>LAST ACTIVE</Text><Text style={{ color: t.text, fontWeight: "800" }}>{formatDate(selectedAdmin.lastLogin)}</Text></View>
+                                <View style={{ gap: 4 }}><Text style={{ color: t.faint, fontSize: 12, fontWeight: "600" }}>FULL NAME</Text><Text style={{ color: t.text, fontWeight: "600" }}>{selectedAdmin.displayName || "Not provided"}</Text></View>
+                                <View style={{ gap: 4 }}><Text style={{ color: t.faint, fontSize: 12, fontWeight: "600" }}>EMAIL</Text><Text style={{ color: t.text, fontWeight: "600" }}>{selectedAdmin.email || "Not available"}</Text></View>
+                                <View style={{ gap: 4 }}><Text style={{ color: t.faint, fontSize: 12, fontWeight: "600" }}>DESCRIPTION</Text><Text style={{ color: t.muted, fontWeight: "500", lineHeight: 20 }}>{selectedAdmin.bio?.trim() || "No description has been added yet."}</Text></View>
+                                <View style={{ gap: 4 }}><Text style={{ color: t.faint, fontSize: 12, fontWeight: "600" }}>LAST ACTIVE</Text><Text style={{ color: t.text, fontWeight: "600" }}>{formatDate(selectedAdmin.lastLogin)}</Text></View>
                               </View>
                             </View>
 
+                            {selectedAdmin.role !== "super_admin" ? (
+                              <View style={{ gap: 12, alignItems: "flex-start" }}>
+                                <View style={{ gap: 4 }}>
+                                  <Text style={{ color: t.text, fontSize: 20, fontWeight: "600" }}>Dashboard access</Text>
+                                  <Text style={{ color: t.muted, fontWeight: "500", lineHeight: 20 }}>{selectedAdmin.isActive ? "This admin can use the dashboard with the permissions below." : "This admin cannot use the dashboard. Their permissions are kept for when you reactivate them."}</Text>
+                                </View>
+                                {selectedAdmin.isActive ? (
+                                  <ActionButton danger disabled={saving} icon="ban-outline" label="Disable access" onPress={() => handleDisableAdmin(selectedAdmin)} t={t} />
+                                ) : (
+                                  <ActionButton disabled={saving} icon="checkmark-circle-outline" label="Reactivate access" onPress={() => handleReactivateAdmin(selectedAdmin)} t={t} />
+                                )}
+                              </View>
+                            ) : null}
+
                             <View style={{ gap: 10 }}>
                               <View style={{ gap: 4 }}>
-                                <Text style={{ color: t.text, fontSize: 20, fontWeight: "900" }}>Permissions</Text>
-                                <Text style={{ color: t.muted, fontWeight: "700" }}>{selectedAdmin.role === "super_admin" ? "Super Admin access is managed only in Supabase." : "Choose the dashboard tools this admin can use."}</Text>
+                                <Text style={{ color: t.text, fontSize: 20, fontWeight: "600" }}>Permissions</Text>
+                                <Text style={{ color: t.muted, fontWeight: "500" }}>{selectedAdmin.role === "super_admin" ? "Super Admin access is managed only in Supabase." : "Choose the dashboard tools this admin can use."}</Text>
                               </View>
                               <View style={{ borderTopWidth: 1, borderTopColor: t.border }}>
                                 {(selectedAdmin.role === "super_admin" ? adminPermissions : grantableAdminPermissions).map((permission) => {
@@ -3027,7 +2800,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                                   return (
                                     <View key={permission} style={{ minHeight: 76, borderBottomWidth: 1, borderBottomColor: t.border, paddingVertical: 14, flexDirection: "row", alignItems: "center", gap: 16 }}>
                                       <View style={{ flex: 1, gap: 4 }}>
-                                        <Text style={{ color: t.text, fontWeight: "900" }}>{permissionLabels[permission]}</Text>
+                                        <Text style={{ color: t.text, fontWeight: "600" }}>{permissionLabels[permission]}</Text>
                                         <Text style={{ color: t.muted, fontSize: 13, fontWeight: "600", lineHeight: 18 }}>{permissionDescriptions[permission]}</Text>
                                       </View>
                                       <Switch
@@ -3046,7 +2819,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                           </ScrollView>
                           {selectedAdmin.role !== "super_admin" && hasUnsavedAdminPermissionChanges ? (
                             <View style={{ borderTopWidth: 1, borderTopColor: t.border, backgroundColor: t.shell, padding: 16, flexDirection: compact ? "column" : "row", alignItems: compact ? "stretch" : "center", justifyContent: "space-between", gap: 12 }}>
-                              <Text style={{ color: t.text, fontWeight: "800" }}>You have unsaved permission changes.</Text>
+                              <Text style={{ color: t.text, fontWeight: "600" }}>You have unsaved permission changes.</Text>
                               <View style={{ flexDirection: "row", gap: 10 }}>
                                 <View style={{ flex: compact ? 1 : undefined }}><ActionButton secondary disabled={saving} icon="close-outline" label="Discard" onPress={() => setDraftAdminPermissions(selectedAdminPermissions)} t={t} /></View>
                                 <View style={{ flex: compact ? 1 : undefined }}><ActionButton disabled={saving} icon="save-outline" label={saving ? "Saving..." : "Save changes"} onPress={saveSelectedAdminAccess} t={t} /></View>
@@ -3057,39 +2830,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                       ) : null}
 
                       {adminManagementMode === "invite" ? (
-                        <Panel t={t} style={{ overflow: "hidden" }}>
-                          <View style={{ padding: 22, gap: 8, borderBottomWidth: 1, borderBottomColor: t.border }}>
-                            <Text style={{ color: t.text, fontSize: 24, fontWeight: "900" }}>Invite an admin</Text>
-                            <Text style={{ color: t.muted, fontWeight: "700" }}>They will receive a secure dashboard link to create their password.</Text>
-                          </View>
-                          <View style={{ padding: 22, gap: 24 }}>
-                            <Field label="Email address" t={t} value={inviteEmail} onChangeText={setInviteEmail} placeholder="name@example.com" />
-                            <View style={{ gap: 10 }}>
-                              <View style={{ gap: 4 }}>
-                                <Text style={{ color: t.text, fontSize: 20, fontWeight: "900" }}>Permissions</Text>
-                                <Text style={{ color: t.muted, fontWeight: "700" }}>Grant only the tools this admin needs. You can change these later.</Text>
-                              </View>
-                              <View style={{ borderTopWidth: 1, borderTopColor: t.border }}>
-                                {grantableAdminPermissions.map((permission) => {
-                                  const enabled = invitePermissions.includes(permission);
-                                  return (
-                                    <View key={permission} style={{ minHeight: 76, borderBottomWidth: 1, borderBottomColor: t.border, paddingVertical: 14, flexDirection: "row", alignItems: "center", gap: 16 }}>
-                                      <View style={{ flex: 1, gap: 4 }}>
-                                        <Text style={{ color: t.text, fontWeight: "900" }}>{permissionLabels[permission]}</Text>
-                                        <Text style={{ color: t.muted, fontSize: 13, fontWeight: "600", lineHeight: 18 }}>{permissionDescriptions[permission]}</Text>
-                                      </View>
-                                      <Switch accessibilityLabel={`${enabled ? "Remove" : "Grant"} ${permissionLabels[permission]}`} onValueChange={() => toggleInvitePermission(permission)} trackColor={{ false: t.border, true: nova.blue }} thumbColor="#ffffff" value={enabled} />
-                                    </View>
-                                  );
-                                })}
-                              </View>
-                            </View>
-                            <View style={{ flexDirection: compact ? "column-reverse" : "row", justifyContent: "space-between", gap: 12 }}>
-                              <ActionButton secondary icon="arrow-back" label="Go back" onPress={() => setAdminManagementMode("list")} t={t} />
-                              <ActionButton disabled={saving || !inviteEmail.trim()} icon="mail-outline" label={saving ? "Sending..." : "Send invite"} onPress={async () => { if (await handleInviteAdmin()) setAdminManagementMode("list"); }} t={t} />
-                            </View>
-                          </View>
-                        </Panel>
+                        <AdminInviteForm busy={saving} compact={compact} onCancel={() => setAdminManagementMode("list")} onSubmit={handleInviteAdmin} t={t} />
                       ) : null}
                     </View>
                   ) : (
@@ -3100,15 +2841,15 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                 {view === "profile" ? (
                   canManageProfile ? (
                     <View style={{ flexDirection: compact ? "column" : "row", gap: 18, alignItems: "flex-start" }}>
-                      <Panel t={t} style={{ flex: 1, padding: 22, gap: 16 }}>
-                        <Text style={{ color: t.text, fontSize: 22, fontWeight: "900" }}>Admin Profile</Text>
+                      <Panel t={t} style={{ flex: compact ? undefined : 1, width: compact ? "100%" : undefined, minWidth: 0, padding: 24, gap: 16 }}>
+                        <Text style={{ color: t.text, fontSize: 22, fontWeight: "600" }}>Admin Profile</Text>
                         <Field label="Display name" t={t} value={profileName} onChangeText={setProfileName} placeholder="Your name" />
-                        <Field label="New password" t={t} value={profilePassword} onChangeText={setProfilePassword} placeholder="Leave blank to keep current password" />
+                        <Field secureTextEntry label="New password" t={t} value={profilePassword} onChangeText={setProfilePassword} placeholder="Leave blank to keep current password" />
                         <ActionButton disabled={saving} icon="save-outline" label={saving ? "Saving..." : "Save Profile"} onPress={saveProfile} t={t} />
                       </Panel>
-                      <Panel t={t} style={{ flex: 1, padding: 22, gap: 16 }}>
-                        <Text style={{ color: t.text, fontSize: 22, fontWeight: "900" }}>Your Permissions</Text>
-                        <Text style={{ color: t.muted, fontWeight: "700" }}>{membership?.role} access for {membership?.email || membership?.userId}</Text>
+                      <Panel t={t} style={{ flex: compact ? undefined : 1, width: compact ? "100%" : undefined, minWidth: 0, padding: 24, gap: 16 }}>
+                        <Text style={{ color: t.text, fontSize: 22, fontWeight: "600" }}>Your Permissions</Text>
+                        <Text style={{ color: t.muted, fontWeight: "500" }}>{membership?.role} access for {membership?.email || membership?.userId}</Text>
                         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
                           {(membership?.permissions ?? []).map((permission) => (
                             <Pill key={permission} t={t}>{permissionLabels[permission]}</Pill>
@@ -3128,17 +2869,17 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                       <View style={{ padding: 22, gap: 16 }}>
                         <View style={{ flexDirection: compact ? "column" : "row", justifyContent: "space-between", gap: 14, alignItems: compact ? "stretch" : "center" }}>
                           <View style={{ gap: 5 }}>
-                            <Text style={{ color: t.text, fontSize: 22, fontWeight: "900" }}>Notifications</Text>
-                            <Text style={{ color: t.muted, fontWeight: "700" }}>
+                            <Text style={{ color: t.text, fontSize: 22, fontWeight: "600" }}>Notifications</Text>
+                            <Text style={{ color: t.muted, fontWeight: "500" }}>
                               {unreadCount} unread · {selectedNotifications.length} selected
                             </Text>
                           </View>
                           {notifications.length ? (
-                            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+                            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, flex: 1, justifyContent: compact ? "flex-start" : "flex-end" }}>
                               <Pressable
                                 onPress={toggleAllNotifications}
                                 style={{
-                                  minHeight: 40,
+                                  minHeight: 44,
                                   borderRadius: 8,
                                   borderWidth: 1,
                                   borderColor: allNotificationsSelected ? nova.blue : t.border,
@@ -3150,7 +2891,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                                 }}
                               >
                                 <Ionicons name={allNotificationsSelected ? "checkbox" : "square-outline"} size={18} color={allNotificationsSelected ? nova.blue : t.muted} />
-                                <Text style={{ color: allNotificationsSelected ? t.activeText : t.text, fontSize: 13, fontWeight: "900" }}>
+                                <Text style={{ color: allNotificationsSelected ? t.activeText : t.text, fontSize: 13, fontWeight: "600" }}>
                                   {allNotificationsSelected ? "Clear" : "Select all"}
                                 </Text>
                               </Pressable>
@@ -3158,7 +2899,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                                 disabled={saving || !unreadCount}
                                 onPress={readAllNotifications}
                                 style={{
-                                  minHeight: 40,
+                                  minHeight: 44,
                                   borderRadius: 8,
                                   borderWidth: 1,
                                   borderColor: t.border,
@@ -3171,13 +2912,13 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                                 }}
                               >
                                 <Ionicons name="mail-open-outline" size={18} color={t.text} />
-                                <Text style={{ color: t.text, fontSize: 13, fontWeight: "900" }}>Read all</Text>
+                                <Text style={{ color: t.text, fontSize: 13, fontWeight: "600" }}>Read all</Text>
                               </Pressable>
                               <Pressable
                                 disabled={saving || !selectedNotifications.length}
                                 onPress={() => markSelectedNotifications(true)}
                                 style={{
-                                  minHeight: 40,
+                                  minHeight: 44,
                                   borderRadius: 8,
                                   borderWidth: 1,
                                   borderColor: t.border,
@@ -3190,13 +2931,13 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                                 }}
                               >
                                 <Ionicons name="checkmark-done-outline" size={18} color={t.text} />
-                                <Text style={{ color: t.text, fontSize: 13, fontWeight: "900" }}>Mark read</Text>
+                                <Text style={{ color: t.text, fontSize: 13, fontWeight: "600" }}>Mark read</Text>
                               </Pressable>
                               <Pressable
                                 disabled={saving || !selectedNotifications.length}
                                 onPress={() => markSelectedNotifications(false)}
                                 style={{
-                                  minHeight: 40,
+                                  minHeight: 44,
                                   borderRadius: 8,
                                   borderWidth: 1,
                                   borderColor: t.border,
@@ -3209,13 +2950,13 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                                 }}
                               >
                                 <Ionicons name="mail-unread-outline" size={18} color={t.text} />
-                                <Text style={{ color: t.text, fontSize: 13, fontWeight: "900" }}>Mark unread</Text>
+                                <Text style={{ color: t.text, fontSize: 13, fontWeight: "600" }}>Mark unread</Text>
                               </Pressable>
                               <Pressable
                                 disabled={saving || !selectedNotifications.length}
                                 onPress={() => removeNotifications(selectedNotificationIds)}
                                 style={{
-                                  minHeight: 40,
+                                  minHeight: 44,
                                   borderRadius: 8,
                                   borderWidth: 1,
                                   borderColor: selectedNotifications.length ? "rgba(239,68,68,0.34)" : t.border,
@@ -3228,13 +2969,13 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                                 }}
                               >
                                 <Ionicons name="trash-outline" size={18} color={selectedNotifications.length ? nova.red : t.text} />
-                                <Text style={{ color: selectedNotifications.length ? nova.red : t.text, fontSize: 13, fontWeight: "900" }}>Delete selected</Text>
+                                <Text style={{ color: selectedNotifications.length ? nova.red : t.text, fontSize: 13, fontWeight: "600" }}>Delete selected</Text>
                               </Pressable>
                               <Pressable
                                 disabled={saving || !notifications.length}
                                 onPress={() => removeNotifications()}
                                 style={{
-                                  minHeight: 40,
+                                  minHeight: 44,
                                   borderRadius: 8,
                                   borderWidth: 1,
                                   borderColor: "rgba(239,68,68,0.34)",
@@ -3246,9 +2987,9 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                                 }}
                               >
                                 <Ionicons name="close-circle-outline" size={18} color={nova.red} />
-                                <Text style={{ color: nova.red, fontSize: 13, fontWeight: "900" }}>Delete all</Text>
+                                <Text style={{ color: nova.red, fontSize: 13, fontWeight: "600" }}>Delete all</Text>
                               </Pressable>
-                            </ScrollView>
+                            </View>
                           ) : null}
                         </View>
                       </View>
@@ -3289,8 +3030,8 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                               <Text style={{ flex: 1, color: notification.readAt ? t.text : t.activeText, fontSize: 17, fontWeight: notification.readAt ? "800" : "900" }}>{notification.title}</Text>
                               {!notification.readAt ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: nova.blue, marginTop: 7 }} /> : null}
                             </View>
-                            <Text style={{ color: t.muted, fontWeight: "700", lineHeight: 20 }}>{notification.body}</Text>
-                            <Text style={{ color: t.faint, fontSize: 12, fontWeight: "800" }}>{formatDate(notification.createdAt)}</Text>
+                            <Text style={{ color: t.muted, fontWeight: "500", lineHeight: 20 }}>{notification.body}</Text>
+                            <Text style={{ color: t.faint, fontSize: 12, fontWeight: "600" }}>{formatDate(notification.createdAt)}</Text>
                           </View>
                         </Pressable>
                       )) : (

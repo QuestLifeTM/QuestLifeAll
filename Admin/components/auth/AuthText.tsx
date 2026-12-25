@@ -9,7 +9,7 @@ type AuthTitleProps = {
 export function AuthTitle({ children, subtitle }: AuthTitleProps) {
   return (
     <View style={styles.wrap}>
-      <Text style={styles.brand}>QuestLife</Text>
+      <Text style={styles.brand}>QuestLife / Admin</Text>
       <Text style={styles.title}>{children}</Text>
       {subtitle ? <Text adjustsFontSizeToFit minimumFontScale={0.82} style={styles.subtitle}>{subtitle}</Text> : null}
     </View>
@@ -24,21 +24,21 @@ const styles = StyleSheet.create({
   brand: {
     color: T.blue,
     fontSize: 13,
-    fontWeight: "900",
+    fontWeight: "600",
     letterSpacing: 0.7,
     textTransform: "uppercase"
   },
   title: {
     color: T.dark,
-    fontSize: 40,
-    lineHeight: 45,
-    fontWeight: "900",
+    fontSize: 30,
+    lineHeight: 37,
+    fontWeight: "600",
     letterSpacing: 0
   },
   subtitle: {
     color: T.muted,
     fontSize: 14,
     lineHeight: 22,
-    fontWeight: "700"
+    fontWeight: "400"
   }
 });

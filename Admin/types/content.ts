@@ -145,15 +145,39 @@ export type AdminMembership = {
 export type AdminInvite = {
   acceptedAt?: string | null;
   acceptedBy?: string | null;
+  codeIssuedAt?: string | null;
   createdAt?: string | null;
   email: string;
+  emailVerifiedAt?: string | null;
   expiresAt?: string | null;
   id: string;
   invitedBy?: string | null;
+  passwordSetAt?: string | null;
   permissions: AdminPermission[];
+  profileCompletedAt?: string | null;
+  redeemedAt?: string | null;
   role: AdminRole;
   status: "pending" | "accepted" | "revoked";
 };
+
+export const inviteExpiryDays = [1, 3, 7, 14] as const;
+export type InviteExpiryDays = (typeof inviteExpiryDays)[number];
+
+export type CreateAdminInviteInput = {
+  email: string;
+  expiresInDays: InviteExpiryDays;
+  firstName?: string;
+  lastName?: string;
+  permissions: AdminPermission[];
+};
+
+export type ExtendedAdminInvite = {
+  email: string;
+  expiresAt: string;
+  id: string;
+};
+
+export type IssuedAdminInvite = ExtendedAdminInvite & { code: string };
 
 export type AdminNotification = {
   body: string;
@@ -182,11 +206,4 @@ export type AdminProfile = {
   permissions: AdminPermission[];
   role: AdminRole;
   userId: string;
-};
-
-export type AdminLoginState = {
-  allowed: boolean;
-  email: string;
-  firstTime: boolean;
-  message?: string | null;
 };
