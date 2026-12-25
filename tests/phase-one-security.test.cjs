@@ -42,7 +42,10 @@ test('phase one migration protects progression, session ownership, audiences and
  await db.exec(fs.readFileSync('supabase/migrations/'+migration,'utf8'));
  await db.exec('set role authenticated');
  await assert.rejects(db.exec(`update profiles set total_xp=999 where id='${a}'`),/permission denied/);
- await db.exec(`insert into profiles(id,display_name) values('${a}','Allowed') on conflict(id) do update set id=excluded.id,display_name=excluded.display_name;`);
+ await assert.rejects(db.exec(`update profiles set id=id where id='${a}'`),/permission denied/);
+ await db.exec(`insert into profiles(id,display_name) values('${a}','Allowed') on conflict(id) do nothing;`);
+ await db.exec(`update profiles set display_name='Allowed' where id='${a}'`);
+ assert.equal((await db.query(`select display_name from profiles where id='${a}'`)).rows[0].display_name,'Allowed');
  await assert.rejects(db.exec(`insert into quest_session_snapshots values('${session}','${a}')`),/row-level security/);
  assert.equal((await db.query('select can_view_quest_post($1) as allowed',[post])).rows[0].allowed,false);
  await assert.rejects(db.query('select add_quest_post_comment($1,$2)',[post,'forbidden']),/Post not available/);

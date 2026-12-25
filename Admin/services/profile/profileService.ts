@@ -11,16 +11,18 @@ export async function upsertOwnProfile(input: {
     throw new Error(SUPABASE_CONFIG_ERROR);
   }
 
+  // Create missing profiles without attempting to update the immutable owner ID.
+  const fields = { display_name: input.displayName ?? null, email: input.email };
+  const { error: insertError } = await supabase.from("profiles").upsert(
+    { ...fields, id: input.id },
+    { onConflict: "id", ignoreDuplicates: true },
+  );
+  if (insertError) throw insertError;
+
   const { data, error } = await supabase
     .from("profiles")
-    .upsert(
-      {
-        display_name: input.displayName ?? null,
-        email: input.email,
-        id: input.id,
-      },
-      { onConflict: "id" },
-    )
+    .update(fields)
+    .eq("id", input.id)
     .select()
     .single<Profile>();
 

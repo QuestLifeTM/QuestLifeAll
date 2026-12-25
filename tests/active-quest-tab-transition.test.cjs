@@ -249,6 +249,7 @@ test('scene opacity, layout readiness, and hit testing match the actual rendered
     return tree;
   };
   const hidden = render({});
+  assert.equal(hidden.props.needsOffscreenAlphaCompositing, true);
   assert.equal(hidden.props.children, null); assert.equal(hidden.props.pointerEvents, 'none');
   assert.equal(ready.length, 0, 'An absent scene cannot start the fade');
   const incoming = render({ active: true, present: true });
@@ -266,4 +267,17 @@ test('scene opacity, layout readiness, and hit testing match the actual rendered
   const outgoing = render({ active: false }); assert.equal(outgoing.props.pointerEvents, 'none');
   assert.equal(outgoing.props.accessibilityElementsHidden, true);
   const accessible = render({ reduced: true }); assert.equal(accessible.props.style[1].transform[0].translateY, 0);
+});
+
+ test('visited media scenes remain retained after fades and instant switches', () => {
+  const h = harness();
+  assert.deepEqual(h.result.retainedTabs, ['entry']);
+  h.result.selectTab('album'); h.flush(); arrive(h);
+  assert.deepEqual(h.result.retainedTabs, ['entry', 'album']);
+  h.result.selectTab('map'); h.flush(); arrive(h);
+  h.result.selectTab('entry'); h.flush(); arrive(h);
+  assert.deepEqual(h.result.retainedTabs, ['entry', 'album', 'map']);
+  h.result.setTab('album'); h.flush();
+  assert.deepEqual(h.result.retainedTabs, ['entry', 'album', 'map']);
+  h.unmount();
 });
