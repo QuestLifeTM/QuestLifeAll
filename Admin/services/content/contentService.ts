@@ -749,6 +749,38 @@ export async function deleteQuest(questId: string) {
   await writeAudit("quest.deleted", "quest", questId, { status: "draft" });
 }
 
+export async function archivePublishedQuests(questIds: string[]) {
+  assertSupabaseConfigured();
+  if (!questIds.length) return 0;
+
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError) throw userError;
+  const actorId = userData.user?.id ?? null;
+
+  const { data, error } = await supabase
+    .from("quests")
+    .update({ status: "archived", archived_at: new Date().toISOString(), updated_by: actorId })
+    .in("id", questIds)
+    .eq("status", "published")
+    .select("id");
+  if (error) throw error;
+
+  const archivedIds = (data ?? []).map((row) => row.id as string);
+  if (archivedIds.length) {
+    await supabase.from("admin_audit_log").insert(
+      archivedIds.map((id) => ({
+        action: "quest.archived",
+        actor_user_id: actorId,
+        metadata: { status: "archived", bulk: true },
+        target_id: id,
+        target_type: "quest",
+      })),
+    );
+  }
+
+  return archivedIds.length;
+}
+
 export async function notifyQuestReviewResult(input: {
   quest: Quest;
   report?: string | null;
