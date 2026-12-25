@@ -2,7 +2,7 @@ import { useFeedback } from "@/components/Feedback";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { Image, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
 
 import {
   AccountAlreadyExistsError,
@@ -142,7 +142,7 @@ export default function LoginScreen() {
           <View style={{ flexDirection: wide ? "row" : "column", gap: wide ? 96 : 32, alignItems: wide ? "center" : "stretch" }}>
             <View style={{ flex: wide ? 1 : undefined, gap: 48 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-                <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: C.active, alignItems: "center", justifyContent: "center" }}><Ionicons name="flash" color={C.accent} size={22} /></View>
+                <Image source={require("../../assets/questlife-favicon.png")} accessibilityLabel="QuestLife logo" style={{ width: 40, height: 40, borderRadius: 12 }} />
                 <Text style={{ color: C.text, fontSize: 20, fontWeight: "600", letterSpacing: -0.6 }}>QuestLife <Text style={{ color: C.faint, fontWeight: "400" }}>/ Admin</Text></Text>
               </View>
               {wide ? <>
