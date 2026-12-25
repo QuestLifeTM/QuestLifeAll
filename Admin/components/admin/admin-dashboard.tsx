@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Redirect, useRouter } from "expo-router";
 import { PropsWithChildren, useEffect, useMemo, useRef, useState } from "react";
-import { PanResponder, Pressable, ScrollView, Switch, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { Image, PanResponder, Pressable, ScrollView, Switch, Text, TextInput, View, useWindowDimensions } from "react-native";
 
 import { adminThemes as themes } from "@/components/theme";
 import { MotionFrame, LoadingPanel, useReducedMotionPreference } from "@/components/admin/motion";
@@ -287,9 +287,11 @@ function formatDate(value?: string | null) {
 function AdminLogo({ t }: { t: Theme }) {
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-      <View style={{ width: 40, height: 40, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: t.active }}>
-        <Ionicons name="flash" size={21} color={t.accent} />
-      </View>
+      <Image
+        source={require("../../assets/questlife-favicon.png")}
+        accessibilityLabel="QuestLife logo"
+        style={{ width: 40, height: 40, borderRadius: 8 }}
+      />
       <View>
         <Text style={{ color: t.text, fontSize: 18, fontWeight: "600", letterSpacing: -0.5 }}>QuestLife</Text>
         <Text style={{ color: t.faint, fontSize: 10, fontWeight: "500", letterSpacing: 1.5 }}>WORKSPACE</Text>
@@ -2124,9 +2126,11 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
         >
           <View style={{ flexDirection: collapsedRail ? "column" : "row", alignItems: "center", justifyContent: collapsedRail ? "center" : "space-between", gap: 10 }}>
             {collapsedRail ? (
-              <View style={{ width: 48, height: 48, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: nova.blue }}>
-                <Ionicons name="flash" size={21} color="#ffffff" />
-              </View>
+              <Image
+                source={require("../../assets/questlife-favicon.png")}
+                accessibilityLabel="QuestLife logo"
+                style={{ width: 48, height: 48, borderRadius: 10 }}
+              />
             ) : (
               <AdminLogo t={t} />
             )}
