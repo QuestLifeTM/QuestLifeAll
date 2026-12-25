@@ -10,6 +10,7 @@ import { grantableAdminPermissions, permissionDescriptions, permissionLabels } f
 import { InviteCodePanel } from "@/components/admin/InviteCodePanel";
 import { PendingInvites } from "@/components/admin/PendingInvites";
 import { ActionButton, Field, formatDate, nova, Panel, Pill, Segmented, Theme } from "@/components/admin/ui";
+import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import { useFeedback } from "@/components/Feedback";
 
 import { useAuth } from "@/contexts/AuthContext";
@@ -1132,6 +1133,26 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
 
     loadFeaturedBatch(featuredDate);
   }, [featuredDate, membership?.userId, view]);
+
+  useEffect(() => {
+    if (!membership || !canManageAdmins || !isSupabaseConfigured) return;
+
+    const channel = supabase
+      .channel(`admin-invites-${membership.userId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "admin_invites" }, () => {
+        Promise.all([listAdminInvites(), listAdminProfiles()])
+          .then(([invites, profiles]) => {
+            setAdminInvites(invites);
+            setAdminProfiles(profiles);
+          })
+          .catch(() => undefined);
+      })
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [membership?.userId, canManageAdmins]);
 
   useEffect(() => {
     let mounted = true;
