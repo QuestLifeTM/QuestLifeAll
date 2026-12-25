@@ -33,14 +33,15 @@ const ContentContext = createContext<ContentContextValue>({
 });
 
 export function ContentProvider({ children }: PropsWithChildren) {
-  const { isConfigured, session } = useAuth();
+  const { adminState, isConfigured } = useAuth();
+  const isActiveAdmin = adminState?.state === "active";
   const [quests, setQuests] = useState<Quest[]>([]);
   const [adventurePacks, setAdventurePacks] = useState<AdventurePack[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
-    if (!isConfigured || !session) {
+    if (!isConfigured || !isActiveAdmin) {
       setQuests([]);
       setAdventurePacks([]);
       return;
@@ -58,7 +59,7 @@ export function ContentProvider({ children }: PropsWithChildren) {
     } finally {
       setLoading(false);
     }
-  }, [isConfigured, session]);
+  }, [isActiveAdmin, isConfigured]);
 
   useEffect(() => {
     refresh();

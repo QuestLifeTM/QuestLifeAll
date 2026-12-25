@@ -3,29 +3,49 @@ import { SplashScreen } from "expo-router";
 import {
   createContext,
   PropsWithChildren,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
-import { isUserEmailVerified } from "@/services/auth/authService";
+import { getMyAdminState, isUserEmailVerified } from "@/services/auth/authService";
+import { syncOnboarding } from "@/services/auth/onboardingService";
+import { AdminAccountState } from "@/types/onboarding";
+
+async function fetchAdminState() {
+  const state = await getMyAdminState();
+  // Only the server function can read how this session signed in, which proves the first two steps.
+  return state.state === "onboarding" && (state.step === "email" || state.step === "password")
+    ? syncOnboarding()
+    : state;
+}
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
 type AuthContextValue = {
+  /** Null while loading, or when signed out. */
+  adminState: AdminAccountState | null;
+  adminStateFailed: boolean;
   initializing: boolean;
   isConfigured: boolean;
   isEmailVerified: boolean;
+  /** Applies a state the server just returned, or fetches the latest one. */
+  refreshAdminState: (next?: AdminAccountState) => Promise<void>;
   session: Session | null;
   user: User | null;
 };
 
 const AuthContext = createContext<AuthContextValue>({
+  adminState: null,
+  adminStateFailed: false,
   initializing: true,
   isConfigured: isSupabaseConfigured,
   isEmailVerified: false,
+  refreshAdminState: async () => undefined,
   session: null,
   user: null,
 });
@@ -33,6 +53,9 @@ const AuthContext = createContext<AuthContextValue>({
 export function AuthProvider({ children }: PropsWithChildren) {
   const [initializing, setInitializing] = useState(true);
   const [session, setSession] = useState<Session | null>(null);
+  const [adminState, setAdminState] = useState<AdminAccountState | null>(null);
+  const [adminStateFailed, setAdminStateFailed] = useState(false);
+  const latestRequest = useRef(0);
 
   useEffect(() => {
     let mounted = true;
@@ -74,44 +97,46 @@ export function AuthProvider({ children }: PropsWithChildren) {
     };
   }, []);
 
-  useEffect(() => {
-    if (!session?.user) return;
+  const userId = session?.user.id;
 
-    let cancelled = false;
-
-    async function checkAdminAccount() {
-      const { data, error } = await supabase
-        .from("admin_memberships")
-        .select("is_active, deleted_at")
-        .eq("user_id", session?.user.id)
-        .maybeSingle<{ is_active: boolean | null; deleted_at: string | null }>();
-
-      if (cancelled || error) return;
-      if (!data || data.is_active === false || data.deleted_at) {
-        await supabase.auth.signOut().catch(() => undefined);
-      }
+  const refreshAdminState = useCallback(async (next?: AdminAccountState) => {
+    const request = ++latestRequest.current;
+    const state = next ?? (await fetchAdminState());
+    // A slower, older answer must not replace a newer one.
+    if (request !== latestRequest.current) return;
+    setAdminState(state);
+    setAdminStateFailed(false);
+    if (state.state === "none" || state.state === "disabled") {
+      await supabase.auth.signOut().catch(() => undefined);
     }
+  }, []);
 
-    checkAdminAccount();
-    const interval = setInterval(checkAdminAccount, 30000);
+  useEffect(() => {
+    latestRequest.current += 1;
+    setAdminState(null);
+    setAdminStateFailed(false);
+    if (!userId) return;
 
-    return () => {
-      cancelled = true;
-      clearInterval(interval);
-    };
-  }, [session?.user.id]);
+    const check = () => refreshAdminState().catch(() => setAdminStateFailed(true));
+    void check();
+    const interval = setInterval(check, 30000);
+    return () => clearInterval(interval);
+  }, [refreshAdminState, userId]);
 
   const value = useMemo(
     () => ({
+      adminState,
+      adminStateFailed,
       initializing,
       isConfigured: isSupabaseConfigured,
       isEmailVerified: session?.user
         ? isUserEmailVerified(session.user)
         : false,
+      refreshAdminState,
       session,
       user: session?.user ?? null,
     }),
-    [initializing, session],
+    [adminState, adminStateFailed, initializing, refreshAdminState, session],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

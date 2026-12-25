@@ -1,84 +1,77 @@
-import { type ComponentRef, useRef } from "react";
-import { Pressable, StyleSheet, TextInput, View } from "react-native";
+import { useState } from "react";
+import { StyleSheet, Text, TextInput, View } from "react-native";
 
-import { T } from "@/components/theme";
+import { radius, T } from "@/components/theme";
+
+const MAX_LENGTH = 8;
 
 type OtpInputProps = {
+  autoFocus?: boolean;
   code: string;
   disabled?: boolean;
+  error?: string | null;
+  label?: string;
   onChangeCode: (code: string) => void;
+  onSubmit?: () => void;
 };
 
-export function OtpInput({ code, disabled, onChangeCode }: OtpInputProps) {
-  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
-  const digits = Array.from({ length: 6 }, (_, index) => code[index] ?? "");
+export function OtpInput({ autoFocus, code, disabled, error, label = "Verification code", onChangeCode, onSubmit }: OtpInputProps) {
+  const [focused, setFocused] = useState(false);
 
   return (
-    <Pressable
-      accessibilityLabel="Verification code"
-      accessibilityRole="button"
-      disabled={disabled}
-      onPress={() => inputRef.current?.focus()}
-      style={styles.wrap}
-    >
+    <View style={styles.wrap}>
+      <Text style={styles.label}>{label}</Text>
+      {/* No maxLength: browsers would cut a pasted "123 456" before the spaces are removed. */}
       <TextInput
-        ref={inputRef}
+        accessibilityHint="Enter the 6 to 8 digit code from your email"
+        accessibilityLabel={label}
         autoComplete="one-time-code"
+        autoFocus={autoFocus}
         editable={!disabled}
-        keyboardType="number-pad"
-        maxLength={6}
-        onChangeText={(value) => onChangeCode(value.replace(/\D/g, ""))}
-        style={styles.hiddenInput}
+        inputMode="numeric"
+        onBlur={() => setFocused(false)}
+        onChangeText={(value) => onChangeCode(value.replace(/\D/g, "").slice(0, MAX_LENGTH))}
+        onFocus={() => setFocused(true)}
+        onSubmitEditing={onSubmit}
+        placeholder="Enter your code"
+        placeholderTextColor={T.muted}
+        selectionColor={T.blue}
+        style={[
+          styles.input,
+          code ? styles.filled : null,
+          focused ? styles.focused : null,
+          error ? styles.invalid : null,
+          disabled ? styles.disabled : null,
+        ]}
         textContentType="oneTimeCode"
         value={code}
       />
-      {digits.map((digit, index) => (
-        <View
-          key={index}
-          style={[styles.cell, digit ? styles.cellFilled : null]}
-        >
-          <TextInput
-            editable={false}
-            pointerEvents="none"
-            style={styles.cellText}
-            value={digit}
-          />
-        </View>
-      ))}
-    </Pressable>
+      <View accessibilityLiveRegion="assertive" style={error ? null : styles.noError}>
+        {error ? <Text style={styles.error}>{error}</Text> : null}
+      </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: {
-    flexDirection: "row",
-    gap: 6,
-    justifyContent: "space-between",
-  },
-  hiddenInput: {
-    height: 1,
-    opacity: 0,
-    position: "absolute",
-    width: 1,
-  },
-  cell: {
-    alignItems: "center",
-    backgroundColor: T.white,
+  wrap: { gap: 6 },
+  label: { color: T.dark, fontSize: 12, fontWeight: "600", paddingHorizontal: 4 },
+  input: {
+    backgroundColor: T.input,
     borderColor: T.border,
-    borderRadius: 12,
+    borderRadius: radius.md,
     borderWidth: 1,
-    height: 50,
-    justifyContent: "center",
-    flex: 1,
-    maxWidth: 43,
-  },
-  cellFilled: {
-    borderColor: T.blue,
-  },
-  cellText: {
     color: T.dark,
-    fontSize: 20,
-    fontWeight: "900",
+    fontSize: 15,
+    minHeight: 60,
+    paddingHorizontal: 14,
     textAlign: "center",
+    width: "100%",
   },
+  filled: { fontSize: 24, fontVariant: ["tabular-nums"], fontWeight: "600", letterSpacing: 8 },
+  focused: { borderColor: T.blue },
+  invalid: { borderColor: T.red },
+  disabled: { opacity: 0.58 },
+  error: { color: T.red, fontSize: 13, lineHeight: 20, paddingHorizontal: 4 },
+  noError: { position: "absolute" },
 });
