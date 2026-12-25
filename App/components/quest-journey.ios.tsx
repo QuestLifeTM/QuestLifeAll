@@ -2,7 +2,6 @@ import { Pressable } from "@/components/raised-pressable";
 import { useEffect, useState } from "react";
 import { AppState, ScrollView, Text, View } from "react-native";
 import Svg, { Circle, Line, Polyline } from "react-native-svg";
-import { Ionicons } from "@expo/vector-icons";
 import Animated, { FadeIn, ZoomIn, LinearTransition, useSharedValue, useAnimatedStyle, withSequence, withTiming, cancelAnimation } from "react-native-reanimated";
 import { T } from "./theme";
 import { MoodForm } from "./journal-mood-check-in.ios";
@@ -52,24 +51,6 @@ export function QuestJourneyVideos({ events, accent = T.blue, recent = false, lo
   return <View style={{ gap: 11 }}>
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}><Text style={{ color: T.dark, fontFamily: "RubikBlack", fontSize: 20 }}>{recent ? "Recent videos" : "Video moments"}</Text><Text style={{ color: T.muted, fontFamily: "RubikBold", fontSize: 12 }}>{loading ? "Loading…" : videos.length ? `${videos.length} captured` : "No videos yet"}</Text></View>
     {loading || !videos.length ? <QuestSectionPlaceholder accent={accent} icon="videocam-outline" title="No videos yet" detail="Capture a short clip to bring your quest to life." loading={loading} /> : <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingRight: 4 }}>{visible.map(video => <QuestVideoMoment key={video.id} event={video} accent={accent} tile />)}</ScrollView>}
-  </View>;
-}
-
-export function QuestTimelineXpPill({ event, accent }: { event?: JourneyEvent; accent: string }) {
-  if (!event?.xp) return null;
-  return <View style={{ flexShrink: 0, borderRadius: 99, paddingHorizontal: 8, paddingVertical: 5, backgroundColor: `${accent}14`, borderWidth: 1, borderColor: `${accent}30` }}><Text style={{ color: accent, fontFamily: "RubikBold", fontSize: 10 }}>{`+${event.xp} XP`}</Text></View>;
-}
-
-export function QuestJourneyTimelineRow({ event, accent, last = false, imageTransition = 120, horizontal = false, width = 280 }: { event: JourneyEvent; accent: string; last?: boolean; imageTransition?: number; horizontal?: boolean; width?: number }) {
-  const label = event.kind === "video" ? "Quest video" : "Mood check-in";
-  const icon = event.kind === "video" ? "videocam" : "happy-outline";
-  return <View style={horizontal ? { width, gap: 10 } : { flexDirection: "row", alignItems: "stretch", gap: 10, marginHorizontal: 16 }}>
-    <View style={horizontal ? { minHeight: 18, justifyContent: "center" } : { width: 56, alignItems: "flex-end", paddingTop: 12 }}><Text style={{ color: T.muted, fontSize: 11, lineHeight: 15, fontWeight: "900" }}>{new Date(event.capturedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</Text></View>
-    <View style={horizontal ? { height: 18, justifyContent: "center" } : { width: 18, alignItems: "center" }}>{!last && <View style={[{ position: "absolute", backgroundColor: `${accent}26` }, horizontal ? { left: 9, right: -14, height: 2 } : { top: 25, bottom: -28, width: 2 }]} />}<View style={{ width: 18, height: 18, marginTop: horizontal ? 0 : 10, borderRadius: 9, backgroundColor: accent, borderWidth: 3, borderColor: T.bg }} /></View>
-    <View style={{ flex: horizontal ? undefined : 1, overflow: "hidden", borderRadius: 20, padding: 15, gap: 10, backgroundColor: T.white, borderWidth: 1, borderColor: T.border, boxShadow: "0px 3px 10px rgba(61,52,56,0.08)" }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}><View style={{ width: 26, height: 26, borderRadius: 9, alignItems: "center", justifyContent: "center", backgroundColor: `${accent}16` }}><Ionicons name={icon} size={14} color={accent} /></View><Text style={{ flex: 1, color: T.muted, fontFamily: "RubikBold", fontSize: 11, lineHeight: 15, letterSpacing: 0.35, textTransform: "uppercase" }}>{label}</Text><QuestTimelineXpPill event={event} accent={accent} /></View>
-      {event.kind === "video" ? <>{event.body ? <Text style={{ color: T.dark, fontFamily: "Rubik", fontSize: 16, lineHeight: 23 }}>{event.body}</Text> : null}<QuestVideoMoment event={event} accent={accent} imageTransition={imageTransition} /></> : <Text style={{ color: T.dark, fontFamily: "Rubik", fontSize: 16 }}>Feeling {event.mood ? labels[event.mood].toLowerCase() : "checked in"}</Text>}
-    </View>
   </View>;
 }
 
