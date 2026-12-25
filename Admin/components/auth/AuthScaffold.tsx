@@ -38,7 +38,8 @@ export function AuthScaffold({ children }: PropsWithChildren) {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: T.bg
+    backgroundColor: T.bg,
+    overflow: "hidden",
   },
   keyboard: {
     flex: 1

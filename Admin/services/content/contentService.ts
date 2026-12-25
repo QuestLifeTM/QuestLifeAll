@@ -1,3 +1,5 @@
+import { FunctionsHttpError } from "@supabase/supabase-js";
+
 import { SUPABASE_CONFIG_ERROR } from "@/lib/env";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import {
@@ -11,6 +13,10 @@ import {
   AdminRole,
   AdventurePack,
   AdventurePackFormInput,
+  CreateAdminInviteInput,
+  ExtendedAdminInvite,
+  InviteExpiryDays,
+  IssuedAdminInvite,
   Quest,
   QuestFormInput,
   QuestStatus,
@@ -82,12 +88,17 @@ type AdminMembershipRow = {
 type AdminInviteRow = {
   accepted_at: string | null;
   accepted_by: string | null;
+  code_issued_at: string | null;
   created_at: string | null;
   email: string;
+  email_verified_at: string | null;
   expires_at?: string | null;
   id: string;
   invited_by: string | null;
+  password_set_at: string | null;
   permissions: AdminPermission[] | null;
+  profile_completed_at: string | null;
+  redeemed_at: string | null;
   role: AdminRole;
   status: AdminInvite["status"];
 };
@@ -133,27 +144,36 @@ function mapInvite(row: AdminInviteRow): AdminInvite {
   return {
     acceptedAt: row.accepted_at,
     acceptedBy: row.accepted_by,
+    codeIssuedAt: row.code_issued_at,
     createdAt: row.created_at,
     email: row.email,
+    emailVerifiedAt: row.email_verified_at,
     expiresAt: row.expires_at,
     id: row.id,
     invitedBy: row.invited_by,
+    passwordSetAt: row.password_set_at,
     permissions: normalizeAdminPermissions(row.role, row.permissions),
+    profileCompletedAt: row.profile_completed_at,
+    redeemedAt: row.redeemed_at,
     role: row.role,
     status: row.status,
   };
 }
 
-async function invokeAdminAuth<TPayload extends Record<string, unknown>>(payload: TPayload) {
+const ADMIN_REQUEST_FAILED = "Admin request failed. Please try again.";
+
+async function invokeAdminAuth<TResult>(payload: Record<string, unknown>): Promise<TResult> {
   assertSupabaseConfigured();
   const { data, error } = await supabase.functions.invoke("admin-auth", {
     body: payload,
   });
 
-  if (error) throw error;
-  if (data && typeof data === "object" && "error" in data) {
-    throw new Error(String((data as { error?: unknown }).error ?? "Admin request failed."));
+  if (error instanceof FunctionsHttpError) {
+    const body = (await (error.context as Response).json().catch(() => null)) as { error?: unknown } | null;
+    throw new Error(typeof body?.error === "string" && body.error ? body.error : ADMIN_REQUEST_FAILED);
   }
+  if (error) throw new Error(ADMIN_REQUEST_FAILED);
+  return data as TResult;
 }
 
 function mapNotification(row: AdminNotificationRow): AdminNotification {
@@ -512,7 +532,7 @@ export async function listAdminInvites(): Promise<AdminInvite[]> {
 
   const { data, error } = await supabase
     .from("admin_invites")
-    .select("id, email, role, permissions, status, invited_by, accepted_by, accepted_at, created_at, expires_at")
+    .select("id, email, role, permissions, status, invited_by, accepted_by, accepted_at, created_at, expires_at, code_issued_at, redeemed_at, email_verified_at, password_set_at, profile_completed_at")
     .order("created_at", { ascending: false })
     .returns<AdminInviteRow[]>();
 
@@ -520,25 +540,27 @@ export async function listAdminInvites(): Promise<AdminInvite[]> {
   return (data ?? []).map(mapInvite);
 }
 
-export async function inviteAdmin(input: {
-  email: string;
-  permissions: AdminPermission[];
-  role: AdminRole;
-}): Promise<AdminInvite> {
-  if (input.role === "super_admin") {
-    throw new Error("Super admin access is seeded manually and cannot be granted from the dashboard.");
-  }
-
-  await invokeAdminAuth({
-    action: "invite",
+export function createAdminInvite(input: CreateAdminInviteInput) {
+  return invokeAdminAuth<IssuedAdminInvite>({
+    action: "create_invite",
     email: input.email.trim().toLowerCase(),
-    permissions: normalizeAdminPermissions(input.role, input.permissions),
+    expiresInDays: input.expiresInDays,
+    firstName: input.firstName?.trim() || undefined,
+    lastName: input.lastName?.trim() || undefined,
+    permissions: normalizeAdminPermissions("admin", input.permissions),
   });
+}
 
-  const invites = await listAdminInvites();
-  const created = invites.find((invite) => invite.email.toLowerCase() === input.email.trim().toLowerCase());
-  if (!created) throw new Error("Invite was created, but could not be loaded.");
-  return created;
+export function reissueInviteCode(inviteId: string, expiresInDays: InviteExpiryDays) {
+  return invokeAdminAuth<IssuedAdminInvite>({ action: "reissue_code", expiresInDays, inviteId });
+}
+
+export function extendAdminInvite(inviteId: string, expiresInDays: InviteExpiryDays) {
+  return invokeAdminAuth<ExtendedAdminInvite>({ action: "extend_invite", expiresInDays, inviteId });
+}
+
+export async function revokeAdminInvite(inviteId: string) {
+  await invokeAdminAuth({ action: "revoke_invite", inviteId });
 }
 
 export async function updateAdminAccess(input: {
@@ -569,44 +591,16 @@ export async function deleteAdmin(userId: string) {
   await invokeAdminAuth({ action: "delete", userId });
 }
 
-export async function resetAdminPassword(userId: string) {
-  await invokeAdminAuth({ action: "reset_password", userId });
-}
-
-export async function updateInviteAccess(input: {
-  id: string;
-  permissions: AdminPermission[];
-  role: AdminRole;
-  status: AdminInvite["status"];
-}) {
-  assertSupabaseConfigured();
-
-  const { error } = await supabase
-    .from("admin_invites")
-    .update({
-      permissions: normalizeAdminPermissions(input.role, input.permissions),
-      role: input.role,
-      status: input.status,
-    })
-    .eq("id", input.id);
-
-  if (error) throw error;
-}
-
 export async function updateOwnAdminProfile(displayName: string) {
   assertSupabaseConfigured();
   const { data: userData, error: userError } = await supabase.auth.getUser();
   if (userError) throw userError;
   if (!userData.user) throw new Error("No authenticated user.");
 
-  const { error } = await supabase.from("profiles").upsert(
-    {
-      display_name: displayName.trim() || null,
-      email: userData.user.email?.toLowerCase() ?? null,
-      id: userData.user.id,
-    },
-    { onConflict: "id" },
-  );
+  const { error } = await supabase
+    .from("profiles")
+    .update({ display_name: displayName.trim() || null })
+    .eq("id", userData.user.id);
 
   if (error) throw error;
 }

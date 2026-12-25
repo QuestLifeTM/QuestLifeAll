@@ -1,27 +1,10 @@
 import { AuthError } from "@supabase/supabase-js";
 
-import {
-  AccountAlreadyExistsError,
-  EmailAlreadyConfirmedError,
-  EmailNotVerifiedError,
-  EmailVerificationDisabledError,
-} from "@/services/auth/authService";
+import { EmailNotVerifiedError } from "@/services/auth/authService";
 
 export function getAuthErrorMessage(error: unknown) {
   if (error instanceof EmailNotVerifiedError) {
     return "Please verify your email before signing in.";
-  }
-
-  if (error instanceof EmailVerificationDisabledError) {
-    return "Email verification is not enabled for this project. Please check your authentication settings.";
-  }
-
-  if (error instanceof AccountAlreadyExistsError) {
-    return "An account with this email already exists.";
-  }
-
-  if (error instanceof EmailAlreadyConfirmedError) {
-    return "This email is already confirmed. Please log in.";
   }
 
   const message =
@@ -38,11 +21,7 @@ export function getAuthErrorMessage(error: unknown) {
   }
 
   if (message.includes("admin_access_required")) {
-    return "This account does not have admin access.";
-  }
-
-  if (message.includes("invitation_expired")) {
-    return "This admin invitation has expired.";
+    return "This account does not have admin access. If you were invited, use your invitation code.";
   }
 
   if (message.includes("already registered") || message.includes("already exists")) {

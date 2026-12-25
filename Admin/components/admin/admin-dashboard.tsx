@@ -1,10 +1,15 @@
 import { Ionicons } from "@expo/vector-icons";
-import { Redirect, useRouter } from "expo-router";
-import { PropsWithChildren, useEffect, useMemo, useRef, useState } from "react";
+import { Redirect, useFocusEffect, useRouter } from "expo-router";
+import { PropsWithChildren, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Image, PanResponder, Pressable, ScrollView, Switch, Text, TextInput, View, useWindowDimensions } from "react-native";
 
 import { adminThemes as themes } from "@/components/theme";
 import { MotionFrame, LoadingPanel, useReducedMotionPreference } from "@/components/admin/motion";
+import { AdminInviteForm } from "@/components/admin/AdminInviteForm";
+import { grantableAdminPermissions, permissionDescriptions, permissionLabels } from "@/components/admin/adminPermissions";
+import { InviteCodePanel } from "@/components/admin/InviteCodePanel";
+import { PendingInvites } from "@/components/admin/PendingInvites";
+import { ActionButton, Field, formatDate, nova, Panel, Pill, Segmented, Theme } from "@/components/admin/ui";
 import { useFeedback } from "@/components/Feedback";
 
 import { useAuth } from "@/contexts/AuthContext";
@@ -20,7 +25,9 @@ import {
   getDailyQuestLimitEnabled,
   getIntroEnabled,
   getAdminMembership,
-  inviteAdmin,
+  createAdminInvite,
+  disableAdmin,
+  extendAdminInvite,
   listAdminInvites,
   listAppAnnouncements,
   listAdminProfiles,
@@ -28,6 +35,9 @@ import {
   markAdminNotificationRead,
   markAllAdminNotificationsRead,
   publishAppAnnouncement,
+  reactivateAdmin,
+  reissueInviteCode,
+  revokeAdminInvite,
   notifyQuestReviewResult,
   updateAdminAccess,
   updateOwnAdminProfile,
@@ -55,6 +65,8 @@ import {
   AdminPermission,
   AdminProfile,
   AdminRole,
+  CreateAdminInviteInput,
+  IssuedAdminInvite,
   Quest,
   QuestCategory,
   QuestDifficulty,
@@ -65,6 +77,7 @@ import {
   questDifficulties,
   questStatuses,
 } from "@/types/content";
+import { getPasswordRequirements } from "@/utils/passwordStrength";
 
 type AdminView =
   | "published"
@@ -153,47 +166,8 @@ function saveAdminSidebarCollapsedPreference(nextValue: boolean) {
   }
 }
 
-const nova = {
-  blue: "#99BDE7",
-  blueSoft: "#E9F0F8",
-  green: "#22c55e",
-  greenText: "#49C99B",
-  orange: "#D9AA70",
-  red: "#F07882",
-  violet: "#ABCEF5",
-};
-
-type Theme = (typeof themes)[Mode];
-
 const categoryOptions = questCategories.filter((item) => item !== "All") as QuestCategory[];
 const statusFilterOptions = ["all", ...questStatuses] as const;
-const defaultAdminPermissions: AdminPermission[] = ["quests.view_published", "inbox.view", "profile.manage"];
-const grantableAdminPermissions = adminPermissions.filter(
-  (permission) => permission !== "admins.manage" && permission !== "quests.review_publish",
-);
-const permissionLabels: Record<AdminPermission, string> = {
-  "content.delete": "Delete content",
-  "admins.manage": "Manage admins",
-  "inbox.view": "Inbox",
-  "profile.manage": "Profile",
-  "quests.create_draft": "Create drafts",
-  "quests.review_publish": "Review and publish",
-  "quests.submit_review": "Submit for review",
-  "quests.view_all": "View all quests",
-  "quests.view_published": "View published",
-};
-const permissionDescriptions: Record<AdminPermission, string> = {
-  "content.delete": "Delete adventure packs and scheduled featured batches.",
-  "admins.manage": "Invite admins and manage their access to dashboard tools.",
-  "inbox.view": "Review admin notifications and publication decisions.",
-  "profile.manage": "Update the admin's own display name and password.",
-  "quests.create_draft": "Create new quest drafts for the content library.",
-  "quests.review_publish": "Review submitted quests and publish approved work.",
-  "quests.submit_review": "Send draft quests to the review queue.",
-  "quests.view_all": "View the complete quest library, including drafts and archived work.",
-  "quests.view_published": "Browse the live quests available in the mobile app.",
-};
-
 const defaultQuest: QuestFormInput = {
   category: "ADVENTURE",
   color: questCategoryColors.ADVENTURE.text,
@@ -279,11 +253,6 @@ function cleanDisplayName(displayName?: string | null, email?: string | null) {
   return trimmed;
 }
 
-function formatDate(value?: string | null) {
-  if (!value) return "Not recorded";
-  return new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" }).format(new Date(value));
-}
-
 function AdminLogo({ t }: { t: Theme }) {
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
@@ -300,101 +269,8 @@ function AdminLogo({ t }: { t: Theme }) {
   );
 }
 
-function Pill({ children, tone, t }: PropsWithChildren<{ tone?: ReturnType<typeof statusTone>; t: Theme }>) {
-  return (
-    <View
-      style={{
-        alignSelf: "flex-start",
-        borderRadius: 999,
-        borderWidth: 1,
-        borderColor: tone?.border ?? t.border,
-        backgroundColor: tone?.bg ?? t.cardAlt,
-        paddingHorizontal: 12,
-        paddingVertical: 6,
-      }}
-    >
-      <Text style={{ color: tone?.text ?? t.muted, fontSize: 12, fontWeight: "600" }}>{children}</Text>
-    </View>
-  );
-}
-
 function StatusPill({ status, t }: { status: QuestStatus; t: Theme }) {
   return <Pill tone={statusTone(status)} t={t}>{statusLabel(status)}</Pill>;
-}
-
-function Panel({
-  children,
-  style,
-  t,
-}: PropsWithChildren<{ style?: Record<string, unknown>; t: Theme }>) {
-  return (
-    <View
-      style={[
-        {
-          backgroundColor: t.card,
-          borderColor: t.border,
-          borderRadius: 12,
-          borderWidth: 1,
-          boxShadow: t.shadow,
-        },
-        style,
-      ]}
-    >
-      {children}
-    </View>
-  );
-}
-
-function Field({
-  editable = true,
-  label,
-  maxLength,
-  secureTextEntry,
-  multiline,
-  onChangeText,
-  placeholder,
-  t,
-  value,
-}: {
-  editable?: boolean;
-  label: string;
-  maxLength?: number;
-  secureTextEntry?: boolean;
-  multiline?: boolean;
-  onChangeText: (value: string) => void;
-  placeholder?: string;
-  t: Theme;
-  value: string;
-}) {
-  return (
-    <View style={{ gap: 8 }}>
-      <Text style={{ color: t.faint, fontSize: 12, fontWeight: "600", letterSpacing: 0.2 }}>{label}</Text>
-      <TextInput
-        accessibilityLabel={label}
-        secureTextEntry={secureTextEntry}
-        editable={editable}
-        maxLength={maxLength}
-        multiline={multiline}
-        onChangeText={onChangeText}
-        placeholder={placeholder}
-        placeholderTextColor={t.faint}
-        value={value}
-        style={{
-          minHeight: multiline ? 120 : 46,
-          borderRadius: 8,
-          borderWidth: 1,
-          borderColor: t.border,
-          backgroundColor: editable ? t.input : t.cardAlt,
-          color: t.text,
-          fontSize: 15,
-          fontWeight: "600",
-          paddingHorizontal: 14,
-          paddingVertical: multiline ? 12 : 0,
-          textAlignVertical: multiline ? "top" : "center",
-        }}
-      />
-    </View>
-  );
 }
 
 function NumberField({
@@ -418,50 +294,6 @@ function NumberField({
       t={t}
       value={String(value)}
     />
-  );
-}
-
-function Segmented<TValue extends string>({
-  options,
-  renderLabel,
-  t,
-  value,
-  onChange,
-}: {
-  options: readonly TValue[];
-  renderLabel?: (value: TValue) => string;
-  t: Theme;
-  value: TValue;
-  onChange: (value: TValue) => void;
-}) {
-  return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-      {options.map((option) => {
-        const active = option === value;
-        return (
-          <Pressable
-            key={option}
-            accessibilityRole="button"
-            accessibilityState={{ selected: active }}
-            onPress={() => onChange(option)}
-            style={{
-              minHeight: 44,
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: 8,
-              borderWidth: 1,
-              borderColor: active ? nova.blue : t.border,
-              backgroundColor: active ? t.active : t.card,
-              paddingHorizontal: 13,
-            }}
-          >
-            <Text style={{ color: active ? t.activeText : t.muted, fontSize: 13, fontWeight: "600" }}>
-              {renderLabel ? renderLabel(option) : option}
-            </Text>
-          </Pressable>
-        );
-      })}
-    </View>
   );
 }
 
@@ -584,49 +416,6 @@ function ChoiceGrid<TValue extends string>({
         );
       })}
     </View>
-  );
-}
-
-function ActionButton({
-  danger,
-  disabled,
-  icon,
-  label,
-  onPress,
-  secondary,
-  t,
-}: {
-  danger?: boolean;
-  disabled?: boolean;
-  icon: keyof typeof Ionicons.glyphMap;
-  label: string;
-  onPress: () => void;
-  secondary?: boolean;
-  t: Theme;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ disabled: !!disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        minHeight: 48,
-        alignItems: "center",
-        justifyContent: "center",
-        flexDirection: "row",
-        gap: 8,
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: danger ? (t.mode === "dark" ? "rgba(248,113,113,0.52)" : "rgba(220,38,38,0.42)") : secondary ? t.border : t.accent,
-        backgroundColor: disabled ? t.border : danger ? (t.mode === "dark" ? "rgba(127,29,29,0.34)" : "#fff1f2") : secondary ? t.card : t.accent,
-        paddingHorizontal: 18,
-        opacity: pressed ? 0.78 : 1,
-      })}
-    >
-      <Ionicons name={icon} size={18} color={disabled ? t.muted : danger ? (t.mode === "dark" ? "#fecaca" : "#b91c1c") : secondary ? t.text : t.onAccent} />
-      <Text style={{ color: disabled ? t.muted : danger ? (t.mode === "dark" ? "#fecaca" : "#b91c1c") : secondary ? t.text : t.onAccent, fontSize: 15, fontWeight: "600" }}>{label}</Text>
-    </Pressable>
   );
 }
 
@@ -1093,8 +882,8 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
   const [featuredQuestIds, setFeaturedQuestIds] = useState<string[]>([]);
   const [hasFeaturedBatch, setHasFeaturedBatch] = useState(false);
   const [featuredSearch, setFeaturedSearch] = useState("");
-  const [inviteEmail, setInviteEmail] = useState("");
-  const [invitePermissions, setInvitePermissions] = useState<AdminPermission[]>(defaultAdminPermissions);
+  const [issuedInvite, setIssuedInvite] = useState<IssuedAdminInvite | null>(null);
+  const screenFocused = useRef(false);
   const [profileName, setProfileName] = useState("");
   const [profilePassword, setProfilePassword] = useState("");
   const [adminManagementMode, setAdminManagementMode] = useState<AdminManagementMode>("list");
@@ -1157,7 +946,17 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
   const today = featuredDateKey(new Date());
   const featuredDateOptions = [-2, -1, 0, 1, 2, 3, 4, 5, 6].map((offset) => addDays(today, offset));
   const isFeaturedPast = featuredDate < today;
-  const adminMotionKey = `${view}:${adminManagementMode}`;
+  const adminMotionKey = `${view}:${issuedInvite ? "code" : adminManagementMode}`;
+  const pendingInvites = adminInvites.filter((invite) => invite.status === "pending");
+
+  // The stack keeps this screen mounted after navigating away, so unmounting alone would not clear the code.
+  useFocusEffect(useCallback(() => {
+    screenFocused.current = true;
+    return () => {
+      screenFocused.current = false;
+      setIssuedInvite(null);
+    };
+  }, []));
 
   useEffect(() => {
     if (message) { notify(message, "success"); setMessage(null); }
@@ -1657,14 +1456,6 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
     }
   }
 
-  function toggleInvitePermission(permission: AdminPermission) {
-    setInvitePermissions((current) =>
-      current.includes(permission)
-        ? current.filter((item) => item !== permission)
-        : [...current, permission],
-    );
-  }
-
   function openAdminDetail(profile: AdminProfile) {
     setSelectedAdminUserId(profile.userId);
     setDraftAdminPermissions(profile.role === "super_admin" ? [...adminPermissions] : profile.permissions);
@@ -1718,28 +1509,98 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
     );
   }
 
-  async function handleInviteAdmin() {
-    if (!inviteEmail.trim()) return false;
+  async function runAdminAction(action: () => Promise<string | null>, fallback: string) {
     setSaving(true);
     setError(null);
     setMessage(null);
     try {
-      await inviteAdmin({
-        email: inviteEmail,
-        permissions: invitePermissions,
-        role: "admin",
+      const successMessage = await action();
+      if (successMessage) setMessage(successMessage);
+      await loadAdminOperations().catch(() => {
+        setError("The change was saved, but the list could not be refreshed. Reload the page to see it.");
       });
-      setInviteEmail("");
-      setInvitePermissions(defaultAdminPermissions);
-      await loadAdminOperations();
-      setMessage("Admin invite saved.");
-      return true;
     } catch (nextError) {
-      setError(nextError instanceof Error ? nextError.message : "Unable to invite admin.");
-      return false;
+      setError(nextError instanceof Error ? nextError.message : fallback);
     } finally {
       setSaving(false);
     }
+  }
+
+  function showIssuedInvite(invite: IssuedAdminInvite) {
+    if (!screenFocused.current) {
+      return `Invitation code created for ${invite.email}, but you left the page before it was shown. Choose New code to create another.`;
+    }
+    setAdminManagementMode("list");
+    setIssuedInvite(invite);
+    return null;
+  }
+
+  function handleInviteAdmin(input: CreateAdminInviteInput) {
+    return runAdminAction(async () => showIssuedInvite(await createAdminInvite(input)), "Unable to invite admin.");
+  }
+
+  function handleReissueCode(invite: AdminInvite) {
+    alert(
+      "Create a new code?",
+      `The current code for ${invite.email} will stop working. The new code expires in 7 days, and any setup progress is kept.`,
+      [
+        { style: "cancel", text: "Cancel" },
+        {
+          text: "Create new code",
+          onPress: () => runAdminAction(async () => showIssuedInvite(await reissueInviteCode(invite.id, 7)), "Unable to create a new code."),
+        },
+      ],
+    );
+  }
+
+  function handleExtendInvite(invite: AdminInvite) {
+    return runAdminAction(async () => {
+      const extended = await extendAdminInvite(invite.id, 7);
+      return `Invitation for ${extended.email} now expires ${formatDate(extended.expiresAt)}.`;
+    }, "Unable to extend the invitation.");
+  }
+
+  function handleRevokeInvite(invite: AdminInvite) {
+    alert(
+      "Revoke invitation?",
+      `${invite.email} will no longer be able to use their code or finish setting up admin access.`,
+      [
+        { style: "cancel", text: "Cancel" },
+        {
+          style: "destructive",
+          text: "Revoke",
+          onPress: () => runAdminAction(async () => {
+            await revokeAdminInvite(invite.id);
+            return "Invitation revoked.";
+          }, "Unable to revoke the invitation."),
+        },
+      ],
+    );
+  }
+
+  function handleDisableAdmin(profile: AdminProfile) {
+    alert(
+      "Disable access?",
+      `${profile.displayName || profile.email || "This admin"} will not be able to use the dashboard until you reactivate them. Their permissions are kept.`,
+      [
+        { style: "cancel", text: "Cancel" },
+        {
+          style: "destructive",
+          text: "Disable access",
+          onPress: () => runAdminAction(async () => {
+            await disableAdmin(profile.userId);
+            return "Admin access disabled.";
+          }, "Unable to disable access."),
+        },
+      ],
+    );
+  }
+
+  function handleReactivateAdmin(profile: AdminProfile) {
+    return runAdminAction(async () => {
+      await reactivateAdmin(profile.userId);
+      return "Admin access reactivated.";
+    }, "Unable to reactivate access.");
   }
 
   async function saveSelectedAdminAccess() {
@@ -1763,48 +1624,44 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
     }
   }
 
-  async function handleDeleteAdmin(profile: AdminProfile) {
+  function handleDeleteAdmin(profile: AdminProfile) {
     if (profile.role === "super_admin") return;
 
     alert(
-      "Delete admin?",
-      "This removes the admin account from Supabase Auth and cannot be undone.",
+      "Remove admin access?",
+      `${profile.displayName || profile.email || "This admin"} will lose access to this dashboard. Their QuestLife app account stays as it is.`,
       [
         { style: "cancel", text: "Cancel" },
         {
           style: "destructive",
-          text: "Delete",
-          onPress: async () => {
-            setSaving(true);
-            setError(null);
-            setMessage(null);
-            try {
-              await deleteAdmin(profile.userId);
-              if (selectedAdminUserId === profile.userId) {
-                setSelectedAdminUserId(null);
-                setAdminManagementMode("list");
-              }
-              await loadAdminOperations();
-              setMessage("Admin deleted.");
-            } catch (nextError) {
-              setError(nextError instanceof Error ? nextError.message : "Unable to delete admin.");
-            } finally {
-              setSaving(false);
+          text: "Remove access",
+          onPress: () => runAdminAction(async () => {
+            await deleteAdmin(profile.userId);
+            if (selectedAdminUserId === profile.userId) {
+              setSelectedAdminUserId(null);
+              setAdminManagementMode("list");
             }
-          },
+            return "Admin access removed.";
+          }, "Unable to remove admin access."),
         },
       ],
     );
   }
 
   async function saveProfile() {
+    const nextPassword = profilePassword.trim();
+    if (profilePassword && getPasswordRequirements(nextPassword).some((requirement) => !requirement.met)) {
+      setError("Use at least 12 characters with an uppercase letter, a lowercase letter, a number and a special character.");
+      return;
+    }
+
     setSaving(true);
     setError(null);
     setMessage(null);
     try {
       await updateOwnAdminProfile(profileName);
-      if (profilePassword.trim()) {
-        await updatePassword(profilePassword.trim());
+      if (nextPassword) {
+        await updatePassword(nextPassword);
         setProfilePassword("");
       }
       const nextMembership = await getAdminMembership();
@@ -2275,7 +2132,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
               </View>
               <View style={{ alignItems: compact ? "flex-start" : "flex-end", gap: 10 }}>
                 {view === "all" && canCreateDraft ? <ActionButton icon="add" label="New Draft" onPress={() => router.push("/admin/create")} t={t} /> : null}
-                {view === "admins" && canManageAdmins && adminManagementMode === "list" ? (
+                {view === "admins" && canManageAdmins && adminManagementMode === "list" && !issuedInvite ? (
                   <ActionButton icon="person-add-outline" label="Invite admin" onPress={() => setAdminManagementMode("invite")} t={t} />
                 ) : null}
               </View>
@@ -2822,6 +2679,11 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
 
                 {view === "admins" ? (
                   canManageAdmins ? (
+                    issuedInvite ? (
+                      <View style={{ maxWidth: 1120 }}>
+                        <InviteCodePanel key={issuedInvite.code} invite={issuedInvite} onDone={() => setIssuedInvite(null)} t={t} />
+                      </View>
+                    ) :
                     loadingOperations ? <LoadingPanel label="Loading admin users..." reducedMotion={reducedMotion} t={t} /> :
                     <View style={{ gap: 18, maxWidth: 1120 }}>
                       {adminManagementMode === "list" ? (
@@ -2854,49 +2716,39 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                                 <Pill t={t} tone={profile.isActive
                                   ? { bg: "rgba(34,197,94,0.14)", text: "#15803d", border: "rgba(34,197,94,0.30)" }
                                   : { bg: "rgba(148,163,184,0.14)", text: t.muted, border: t.border }}
-                                >{profile.isActive ? "Active" : "Offline"}</Pill>
+                                >{profile.isActive ? "Active" : "Disabled"}</Pill>
                                 <Text style={{ color: t.muted, fontSize: 13, fontWeight: "500" }}>Last active {formatDate(profile.lastLogin)}</Text>
-                                {profile.role !== "super_admin" ? (
-                                  <Pressable
-                                    accessibilityRole="button"
-                                    accessibilityLabel={`Delete ${profile.displayName || profile.email || "admin"}`}
-                                    onPress={(event) => {
-                                      event.stopPropagation();
-                                      handleDeleteAdmin(profile);
-                                    }}
-                                    style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center", borderRadius: 8, borderWidth: 1, borderColor: t.border, backgroundColor: t.cardAlt }}
-                                  >
-                                    <Ionicons name="trash-outline" size={18} color={nova.red} />
-                                  </Pressable>
-                                ) : null}
                                 <Ionicons name="chevron-forward" size={18} color={t.faint} />
                               </View>
                             </Pressable>
                           ))}
-                          {adminInvites.filter((invite) => invite.status === "pending").map((invite) => (
-                            <View key={invite.id} style={{ borderTopColor: t.border, borderTopWidth: 1, padding: 18, flexDirection: compact ? "column" : "row", gap: 14, alignItems: compact ? "flex-start" : "center" }}>
-                              <View style={{ flex: 1, gap: 4 }}>
-                                <Text style={{ color: t.text, fontSize: 16, fontWeight: "600" }}>{invite.email}</Text>
-                                <Text style={{ color: t.muted, fontSize: 13, fontWeight: "500" }}>Invitation expires {formatDate(invite.expiresAt)}</Text>
-                              </View>
-                              <Pill t={t} tone={{ bg: "rgba(37,99,235,0.12)", text: nova.blue, border: "rgba(37,99,235,0.28)" }}>Invite sent</Pill>
-                            </View>
-                          ))}
-                          {!adminProfiles.length && !adminInvites.length ? (
-                            <View style={{ padding: 22 }}><Text style={{ color: t.muted, fontWeight: "500" }}>No admin users yet. Send an invite to get started.</Text></View>
+                          {!adminProfiles.length ? (
+                            <View style={{ padding: 22 }}><Text style={{ color: t.muted, fontWeight: "500" }}>No admin users yet. Invite someone to get started.</Text></View>
                           ) : null}
                         </Panel>
+                      ) : null}
+
+                      {adminManagementMode === "list" ? (
+                        <PendingInvites
+                          busy={saving}
+                          compact={compact}
+                          invites={pendingInvites}
+                          onExtend={handleExtendInvite}
+                          onNewCode={handleReissueCode}
+                          onRevoke={handleRevokeInvite}
+                          t={t}
+                        />
                       ) : null}
 
                       {adminManagementMode === "detail" && selectedAdmin ? (
                         <Panel t={t} style={{ overflow: "hidden" }}>
                           <View style={{ paddingHorizontal: 22, paddingTop: 18, paddingBottom: 14, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-                            <Pressable onPress={returnToAdminList} style={{ flexDirection: "row", alignItems: "center", gap: 7, minHeight: 40 }}>
+                            <Pressable accessibilityRole="button" onPress={returnToAdminList} style={{ flexDirection: "row", alignItems: "center", gap: 7, minHeight: 44 }}>
                               <Ionicons name="arrow-back" size={18} color={t.muted} />
                               <Text style={{ color: t.muted, fontWeight: "600" }}>All admin users</Text>
                             </Pressable>
                             {selectedAdmin.role !== "super_admin" ? (
-                              <Pressable onPress={() => handleDeleteAdmin(selectedAdmin)} style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center", borderRadius: 8, borderWidth: 1, borderColor: t.border, backgroundColor: t.cardAlt }}>
+                              <Pressable accessibilityRole="button" accessibilityLabel={`Remove admin access for ${selectedAdmin.displayName || selectedAdmin.email || "admin"}`} disabled={saving} onPress={() => handleDeleteAdmin(selectedAdmin)} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 8, borderWidth: 1, borderColor: t.border, backgroundColor: t.cardAlt }}>
                                 <Ionicons name="trash-outline" size={18} color={nova.red} />
                               </Pressable>
                             ) : null}
@@ -2908,7 +2760,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                                 <Pill t={t} tone={selectedAdmin.isActive
                                   ? { bg: "rgba(34,197,94,0.14)", text: "#15803d", border: "rgba(34,197,94,0.30)" }
                                   : { bg: "rgba(148,163,184,0.14)", text: t.muted, border: t.border }}
-                                >{selectedAdmin.isActive ? "Active" : "Offline"}</Pill>
+                                >{selectedAdmin.isActive ? "Active" : "Disabled"}</Pill>
                                 <Pill t={t}>{displayRole(selectedAdmin.role)}</Pill>
                               </View>
                             </View>
@@ -2922,6 +2774,20 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                                 <View style={{ gap: 4 }}><Text style={{ color: t.faint, fontSize: 12, fontWeight: "600" }}>LAST ACTIVE</Text><Text style={{ color: t.text, fontWeight: "600" }}>{formatDate(selectedAdmin.lastLogin)}</Text></View>
                               </View>
                             </View>
+
+                            {selectedAdmin.role !== "super_admin" ? (
+                              <View style={{ gap: 12, alignItems: "flex-start" }}>
+                                <View style={{ gap: 4 }}>
+                                  <Text style={{ color: t.text, fontSize: 20, fontWeight: "600" }}>Dashboard access</Text>
+                                  <Text style={{ color: t.muted, fontWeight: "500", lineHeight: 20 }}>{selectedAdmin.isActive ? "This admin can use the dashboard with the permissions below." : "This admin cannot use the dashboard. Their permissions are kept for when you reactivate them."}</Text>
+                                </View>
+                                {selectedAdmin.isActive ? (
+                                  <ActionButton danger disabled={saving} icon="ban-outline" label="Disable access" onPress={() => handleDisableAdmin(selectedAdmin)} t={t} />
+                                ) : (
+                                  <ActionButton disabled={saving} icon="checkmark-circle-outline" label="Reactivate access" onPress={() => handleReactivateAdmin(selectedAdmin)} t={t} />
+                                )}
+                              </View>
+                            ) : null}
 
                             <View style={{ gap: 10 }}>
                               <View style={{ gap: 4 }}>
@@ -2964,39 +2830,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                       ) : null}
 
                       {adminManagementMode === "invite" ? (
-                        <Panel t={t} style={{ overflow: "hidden" }}>
-                          <View style={{ padding: 22, gap: 8, borderBottomWidth: 1, borderBottomColor: t.border }}>
-                            <Text style={{ color: t.text, fontSize: 24, fontWeight: "600" }}>Invite an admin</Text>
-                            <Text style={{ color: t.muted, fontWeight: "500" }}>They will receive a secure dashboard link to create their password.</Text>
-                          </View>
-                          <View style={{ padding: 22, gap: 24 }}>
-                            <Field label="Email address" t={t} value={inviteEmail} onChangeText={setInviteEmail} placeholder="name@example.com" />
-                            <View style={{ gap: 10 }}>
-                              <View style={{ gap: 4 }}>
-                                <Text style={{ color: t.text, fontSize: 20, fontWeight: "600" }}>Permissions</Text>
-                                <Text style={{ color: t.muted, fontWeight: "500" }}>Grant only the tools this admin needs. You can change these later.</Text>
-                              </View>
-                              <View style={{ borderTopWidth: 1, borderTopColor: t.border }}>
-                                {grantableAdminPermissions.map((permission) => {
-                                  const enabled = invitePermissions.includes(permission);
-                                  return (
-                                    <View key={permission} style={{ minHeight: 76, borderBottomWidth: 1, borderBottomColor: t.border, paddingVertical: 14, flexDirection: "row", alignItems: "center", gap: 16 }}>
-                                      <View style={{ flex: 1, gap: 4 }}>
-                                        <Text style={{ color: t.text, fontWeight: "600" }}>{permissionLabels[permission]}</Text>
-                                        <Text style={{ color: t.muted, fontSize: 13, fontWeight: "600", lineHeight: 18 }}>{permissionDescriptions[permission]}</Text>
-                                      </View>
-                                      <Switch accessibilityLabel={`${enabled ? "Remove" : "Grant"} ${permissionLabels[permission]}`} onValueChange={() => toggleInvitePermission(permission)} trackColor={{ false: t.border, true: nova.blue }} thumbColor="#ffffff" value={enabled} />
-                                    </View>
-                                  );
-                                })}
-                              </View>
-                            </View>
-                            <View style={{ flexDirection: compact ? "column-reverse" : "row", justifyContent: "space-between", gap: 12 }}>
-                              <ActionButton secondary icon="arrow-back" label="Go back" onPress={() => setAdminManagementMode("list")} t={t} />
-                              <ActionButton disabled={saving || !inviteEmail.trim()} icon="mail-outline" label={saving ? "Sending..." : "Send invite"} onPress={async () => { if (await handleInviteAdmin()) setAdminManagementMode("list"); }} t={t} />
-                            </View>
-                          </View>
-                        </Panel>
+                        <AdminInviteForm busy={saving} compact={compact} onCancel={() => setAdminManagementMode("list")} onSubmit={handleInviteAdmin} t={t} />
                       ) : null}
                     </View>
                   ) : (

@@ -1,94 +1,69 @@
-import { useFeedback } from "@/components/Feedback";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { router } from "expo-router";
-import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { StyleSheet, View } from "react-native";
 
-import {
-  AuthInput,
-  BackButton,
-  PrimaryButton,
-} from "@/components/auth/AuthControls";
-import { AuthTitle } from "@/components/auth/AuthText";
+import { AuthInput, PrimaryButton } from "@/components/auth/AuthControls";
 import { AuthScaffold } from "@/components/auth/AuthScaffold";
-import { sendPasswordReset } from "@/services/auth/authService";
-import { getAuthErrorMessage } from "@/utils/authErrors";
-import {
-  ForgotPasswordForm,
-  forgotPasswordSchema,
-} from "@/validation/authSchemas";
+import { AuthTitle } from "@/components/auth/AuthText";
+import { useSubmit } from "@/components/onboarding/hooks";
+import { InlineMessage, LiveField, TextButton } from "@/components/onboarding/parts";
+import { requestPasswordResetCode } from "@/services/auth/onboardingService";
+import { ForgotPasswordForm, forgotPasswordSchema } from "@/validation/authSchemas";
 
 export default function ForgotPasswordScreen() {
-  const { alert } = useFeedback();
-  const [loading, setLoading] = useState(false);
+  const { busy, error, run } = useSubmit();
   const {
     control,
     formState: { errors, isValid },
     handleSubmit,
   } = useForm<ForgotPasswordForm>({
-    defaultValues: {
-      email: "",
-    },
-    mode: "onChange",
+    defaultValues: { email: "" },
+    mode: "onTouched",
     resolver: zodResolver(forgotPasswordSchema),
   });
 
-  async function handleResetEmail(values: ForgotPasswordForm) {
-    try {
-      setLoading(true);
-      await sendPasswordReset(values.email);
-      alert(
-        "Check your email",
-        "We sent a password reset link to your email address.",
-        [{ text: "OK", onPress: () => router.replace("/(auth)/login") }],
-      );
-    } catch (resetError) {
-      alert("Reset failed", getAuthErrorMessage(resetError));
-    } finally {
-      setLoading(false);
-    }
-  }
+  const submit = handleSubmit(({ email }) =>
+    run(async () => {
+      await requestPasswordResetCode(email);
+      router.push({ pathname: "/reset-password", params: { email } });
+    }),
+  );
 
   return (
     <AuthScaffold>
-      <BackButton onPress={() => router.replace("/(auth)/login")} />
-      <AuthTitle subtitle="Enter your email address">
+      <AuthTitle subtitle="Enter your email. If it belongs to an admin account, we'll send a code to reset your password.">
         {"Reset your password"}
       </AuthTitle>
-
       <View style={styles.form}>
         <Controller
           control={control}
           name="email"
           render={({ field: { onBlur, onChange, value } }) => (
-            <AuthInput
-              autoComplete="email"
-              error={errors.email?.message}
-              icon="mail-outline"
-              keyboardType="email-address"
-              onBlur={onBlur}
-              onChangeText={onChange}
-              placeholder="Email"
-              textContentType="emailAddress"
-              value={value}
-            />
+            <LiveField>
+              <AuthInput
+                autoComplete="email"
+                editable={!busy}
+                error={errors.email?.message}
+                icon="mail-outline"
+                keyboardType="email-address"
+                label="Email address"
+                onBlur={onBlur}
+                onChangeText={onChange}
+                onSubmitEditing={() => { void submit(); }}
+                placeholder="you@example.com"
+                textContentType="emailAddress"
+                value={value}
+              />
+            </LiveField>
           )}
         />
+        <InlineMessage message={error} />
+        <PrimaryButton disabled={!isValid || busy} loading={busy} onPress={() => { void submit(); }} title={busy ? "Sending…" : "Send code"} />
+        <TextButton disabled={busy} onPress={() => router.replace("/(auth)/login")} title="Back to sign in" tone="quiet" />
       </View>
-
-      <PrimaryButton
-        disabled={!isValid || loading}
-        loading={loading}
-        onPress={handleSubmit(handleResetEmail)}
-        title={loading ? "Sending..." : "Send"}
-      />
     </AuthScaffold>
   );
 }
 
-const styles = StyleSheet.create({
-  form: {
-    marginBottom: 28,
-  },
-});
+const styles = StyleSheet.create({ form: { gap: 20 } });

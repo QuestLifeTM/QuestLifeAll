@@ -13,18 +13,29 @@ type AdminPermission =
 
 type AdminAction =
   | {
-      action: "invite";
+      action: "create_invite";
       email: string;
       permissions: AdminPermission[];
+      expiresInDays?: number;
+      firstName?: string;
+      lastName?: string;
+    }
+  | {
+      action: "reissue_code" | "extend_invite";
+      inviteId: string;
+      expiresInDays?: number;
+    }
+  | {
+      action: "revoke_invite";
+      inviteId: string;
     }
   | {
       action: "update_access";
       userId: string;
       permissions: AdminPermission[];
-      isActive?: boolean;
     }
   | {
-      action: "disable" | "reactivate" | "delete" | "reset_password";
+      action: "disable" | "reactivate" | "delete";
       userId: string;
     };
 
@@ -32,6 +43,7 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Access-Control-Allow-Origin": "*",
+  "Cache-Control": "no-store",
 };
 
 const grantablePermissions: AdminPermission[] = [
@@ -74,22 +86,55 @@ async function insertAudit(
   targetEmail?: string | null,
   metadata: Record<string, unknown> = {},
 ) {
-  await adminClient.from("admin_audit_logs").insert({
+  const { error } = await adminClient.from("admin_audit_logs").insert({
     action,
     actor_id: actorId,
     metadata,
     target_email: targetEmail ? normalizeEmail(targetEmail) : null,
     target_user_id: targetUserId ?? null,
   });
+  if (error) throw error;
+}
+
+const inviteErrors: Record<string, string> = {
+  admin_disabled: "This person is a disabled admin. Reactivate them instead of inviting them again.",
+  already_admin: "This person is already an admin.",
+  already_invited: "This person already has an open invitation. Create a new code for it instead.",
+  invalid_email: "Enter a valid email address.",
+  invite_not_pending: "This invitation is no longer open. Refresh the page to see its current status.",
+};
+
+function expiryFrom(days: unknown) {
+  const allowed = [1, 3, 7, 14];
+  const value = typeof days === "number" && allowed.includes(days) ? days : 7;
+  return new Date(Date.now() + value * 24 * 60 * 60 * 1000).toISOString();
+}
+
+// 16 characters from a 32-character alphabet without I, L, O or U: 80 random bits.
+function createInvitationCode() {
+  const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+  const characters = [...crypto.getRandomValues(new Uint8Array(16))].map((byte) => alphabet[byte % 32]).join("");
+  return characters.match(/.{4}/g)!.join("-");
+}
+
+async function hashInvitationCode(code: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code.replaceAll("-", "")));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function inviteRpc(adminClient: ReturnType<typeof createClient>, name: string, args: Record<string, unknown>) {
+  const { data, error } = await adminClient.rpc(name, args);
+  if (error) throw error;
+  return data as Record<string, unknown> & { error?: string };
 }
 
 async function requireSuperAdmin(req: Request, adminClient: ReturnType<typeof createClient>) {
   const authHeader = req.headers.get("authorization");
-  if (!authHeader) throw new Response("Missing authorization header", { status: 401 });
+  if (!authHeader) throw json({ error: "Sign in again to continue." }, 401);
 
   const token = authHeader.replace(/^Bearer\s+/i, "");
   const { data: userData, error: userError } = await adminClient.auth.getUser(token);
-  if (userError || !userData.user) throw new Response("Unauthorized", { status: 401 });
+  if (userError || !userData.user) throw json({ error: "Sign in again to continue." }, 401);
 
   const { data: membership, error: membershipError } = await adminClient
     .from("admin_memberships")
@@ -104,7 +149,7 @@ async function requireSuperAdmin(req: Request, adminClient: ReturnType<typeof cr
     !membership.is_active ||
     membership.deleted_at
   ) {
-    throw new Response("Forbidden", { status: 403 });
+    throw json({ error: "Only super admins can manage admin access." }, 403);
   }
 
   return userData.user;
@@ -128,7 +173,6 @@ Deno.serve(async (req) => {
   try {
     const supabaseUrl = requiredEnv("SUPABASE_URL");
     const serviceRoleKey = requiredEnv("SUPABASE_SERVICE_ROLE_KEY");
-    const adminDashboardUrl = Deno.env.get("ADMIN_DASHBOARD_URL") ?? "https://admin.myquestlife.app";
     const adminClient = createClient(supabaseUrl, serviceRoleKey, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
@@ -136,37 +180,45 @@ Deno.serve(async (req) => {
     const actor = await requireSuperAdmin(req, adminClient);
     const input = (await req.json()) as AdminAction;
 
-    if (input.action === "invite") {
-      const email = normalizeEmail(input.email);
-      const permissions = normalizePermissions(input.permissions);
-
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        return json({ error: "Enter a valid email address." }, 400);
-      }
-
-      const { data: invite, error: inviteError } = await adminClient.auth.admin.inviteUserByEmail(
-        email,
-        { redirectTo: `${adminDashboardUrl}/auth/callback` },
-      );
-      if (inviteError) throw inviteError;
-
-      const { error: recordError } = await adminClient.from("admin_invites").upsert(
-        {
-          email,
-          expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-          invited_by: actor.id,
-          permissions,
-          role: "admin",
-          status: "pending",
-        },
-        { onConflict: "email" },
-      );
-      if (recordError) throw recordError;
-
-      await insertAudit(adminClient, actor.id, "admin_invite", invite.user?.id ?? null, email, {
-        permissions,
+    if (input.action === "create_invite") {
+      const code = createInvitationCode();
+      const result = await inviteRpc(adminClient, "admin_issue_invite", {
+        p_actor: actor.id,
+        p_code_hash: await hashInvitationCode(code),
+        p_draft: { firstName: input.firstName, lastName: input.lastName },
+        p_email: String(input.email ?? ""),
+        p_expires_at: expiryFrom(input.expiresInDays),
+        p_permissions: Array.isArray(input.permissions) ? input.permissions : [],
       });
+      if (result.error) return json({ error: inviteErrors[result.error] }, 400);
+      return json({ ...result, code });
+    }
 
+    if (input.action === "reissue_code" || input.action === "extend_invite") {
+      const code = input.action === "reissue_code" ? createInvitationCode() : null;
+      const result = await inviteRpc(adminClient, "admin_manage_invite", {
+        p_action: code ? "reissue" : "extend",
+        p_actor: actor.id,
+        p_code_hash: code ? await hashInvitationCode(code) : null,
+        p_expires_at: expiryFrom(input.expiresInDays),
+        p_invite: input.inviteId,
+      });
+      if (result.error) return json({ error: inviteErrors[result.error] }, 400);
+      return json(code ? { ...result, code } : result);
+    }
+
+    if (input.action === "revoke_invite") {
+      const result = await inviteRpc(adminClient, "admin_manage_invite", {
+        p_action: "revoke",
+        p_actor: actor.id,
+        p_invite: input.inviteId,
+      });
+      if (result.error) return json({ error: inviteErrors[result.error] }, 400);
+      if (typeof result.removableUserId === "string") {
+        const { error } = await adminClient.auth.admin.deleteUser(result.removableUserId);
+        // The invitation is already revoked, so a leftover unconfirmed account is harmless.
+        if (error) console.error("Unused invited account was not removed", error.message);
+      }
       return json({ ok: true });
     }
 
@@ -177,6 +229,7 @@ Deno.serve(async (req) => {
         .from("admin_memberships")
         .select("role")
         .eq("user_id", input.userId)
+        .is("deleted_at", null)
         .maybeSingle();
       if (membershipError) throw membershipError;
       if (!membership) return json({ error: "Admin account not found." }, 404);
@@ -187,14 +240,14 @@ Deno.serve(async (req) => {
       const { error: updateError } = await adminClient
         .from("admin_memberships")
         .update({
-          is_active: input.isActive ?? true,
           permissions,
           role: "admin",
         })
         .eq("user_id", input.userId);
       if (updateError) throw updateError;
 
-      await adminClient.from("admin_permissions").delete().eq("admin_id", input.userId);
+      const { error: clearError } = await adminClient.from("admin_permissions").delete().eq("admin_id", input.userId);
+      if (clearError) throw clearError;
       if (permissions.length) {
         const { error: permissionError } = await adminClient.from("admin_permissions").insert(
           permissions.map((permission) => ({
@@ -206,7 +259,6 @@ Deno.serve(async (req) => {
       }
 
       await insertAudit(adminClient, actor.id, "admin_permission_change", input.userId, null, {
-        isActive: input.isActive ?? true,
         permissions,
       });
 
@@ -217,6 +269,7 @@ Deno.serve(async (req) => {
       .from("admin_memberships")
       .select("role")
       .eq("user_id", input.userId)
+      .is("deleted_at", null)
       .maybeSingle();
     if (membershipError) throw membershipError;
     if (!membership) return json({ error: "Admin account not found." }, 404);
@@ -225,18 +278,6 @@ Deno.serve(async (req) => {
     }
 
     const targetEmail = await getTargetEmail(adminClient, input.userId);
-
-    if (input.action === "reset_password") {
-      if (!targetEmail) return json({ error: "Admin email not found." }, 404);
-
-      const { error } = await adminClient.auth.resetPasswordForEmail(targetEmail, {
-        redirectTo: `${adminDashboardUrl}/reset-password`,
-      });
-      if (error) throw error;
-
-      await insertAudit(adminClient, actor.id, "admin_password_reset", input.userId, targetEmail);
-      return json({ ok: true });
-    }
 
     if (input.action === "disable" || input.action === "reactivate") {
       const isActive = input.action === "reactivate";
@@ -267,12 +308,18 @@ Deno.serve(async (req) => {
           deleted_at: now,
           disabled_at: now,
           is_active: false,
+          permissions: [],
         })
         .eq("user_id", input.userId);
       if (membershipDeleteError) throw membershipDeleteError;
 
+      const { error: permissionDeleteError } = await adminClient
+        .from("admin_permissions")
+        .delete()
+        .eq("admin_id", input.userId);
+      if (permissionDeleteError) throw permissionDeleteError;
+
       await insertAudit(adminClient, actor.id, "admin_deleted", input.userId, targetEmail);
-      await adminClient.auth.admin.deleteUser(input.userId);
       return json({ ok: true });
     }
 

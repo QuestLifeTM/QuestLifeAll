@@ -1,140 +1,53 @@
-import { useFeedback } from "@/components/Feedback";
 import { Ionicons } from "@expo/vector-icons";
-import { router, useLocalSearchParams } from "expo-router";
+import { router } from "expo-router";
 import { useState } from "react";
-import { Image, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { Image, ScrollView, Text, View, useWindowDimensions } from "react-native";
 
-import {
-  AccountAlreadyExistsError,
-  createAdminPassword,
-  EmailNotVerifiedError,
-  getAdminLoginState,
-  signInWithEmail,
-} from "@/services/auth/authService";
+import { MotionFrame, useReducedMotionPreference } from "@/components/admin/motion";
+import { AuthInput, Divider, OutlineButton, PasswordToggle, PrimaryButton } from "@/components/auth/AuthControls";
+import { useSubmit } from "@/components/onboarding/hooks";
+import { InlineMessage, TextButton } from "@/components/onboarding/parts";
+import { isEmail, normalizeEmail } from "@/components/onboarding/validation";
+import { adminThemes } from "@/components/theme";
+import { EmailNotVerifiedError, signInWithEmail } from "@/services/auth/authService";
 import { getAuthErrorMessage } from "@/utils/authErrors";
 
-import { adminThemes } from "@/components/theme";
-import { AuthInput, PrimaryButton, PasswordToggle } from "@/components/auth/AuthControls";
-import { MotionFrame, useReducedMotionPreference } from "@/components/admin/motion";
 const C = adminThemes.dark;
 
-type LoginStep = "email" | "password" | "create_password";
-
 export default function LoginScreen() {
-  const { alert } = useFeedback();
-  const { next } = useLocalSearchParams<{ next?: string }>();
   const { width } = useWindowDimensions();
   const wide = width >= 980;
   const compact = width < 560;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [step, setStep] = useState<LoginStep>("email");
-  const [stepMessage, setStepMessage] = useState("Enter your admin email first. If you were invited, you will create your password next.");
   const [showPassword, setShowPassword] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [unverified, setUnverified] = useState(false);
   const reducedMotion = useReducedMotionPreference();
-  const normalizedEmail = email.trim().toLowerCase();
-  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail);
-  const passwordValid = password.length > 0;
-  const createPasswordValid =
-    password.length >= 8 &&
-    /[a-z]/.test(password) &&
-    /[A-Z]/.test(password) &&
-    /\d/.test(password) &&
-    password === confirmPassword;
+  const { busy, error, run, setError } = useSubmit(getAuthErrorMessage);
+  const ready = isEmail(email) && password.length > 0;
 
-  async function handleEmailContinue() {
-    if (!emailValid) return;
-
-    try {
-      setLoading(true);
-      const state = await getAdminLoginState(normalizedEmail);
-
-      if (!state.allowed) {
-        setStepMessage(state.message ?? "This email does not have admin access yet.");
-        return;
+  function submit() {
+    if (!ready) return;
+    void run(async () => {
+      setUnverified(false);
+      try {
+        await signInWithEmail(normalizeEmail(email), password);
+      } catch (failure) {
+        if (!(failure instanceof EmailNotVerifiedError)) throw failure;
+        setUnverified(true);
       }
-
-      setPassword("");
-      setConfirmPassword("");
-      setStep(state.firstTime ? "create_password" : "password");
-      setStepMessage(state.message ?? (state.firstTime ? "Create your admin password." : "Enter your admin password."));
-    } catch (error) {
-      alert("Unable to check admin access", getAuthErrorMessage(error));
-    } finally {
-      setLoading(false);
-    }
+    });
   }
 
-  async function handlePasswordLogin() {
-    try {
-      setLoading(true);
-      await signInWithEmail(normalizedEmail, password);
-      router.replace(typeof next === "string" && next.startsWith("/admin") ? next : "/admin/published");
-    } catch (error) {
-      if (error instanceof EmailNotVerifiedError) {
-        alert(
-          "Email not confirmed",
-          "Your account exists, but your email is not confirmed yet. We sent you a new confirmation link.",
-          [
-            {
-              text: "OK",
-              onPress: () =>
-                router.replace({
-                  pathname: "/(auth)/verify-email",
-                  params: { email: error.email },
-                }),
-            },
-          ],
-        );
-        return;
-      }
-
-      alert("Sign in failed", getAuthErrorMessage(error));
-    } finally {
-      setLoading(false);
-    }
+  function clearErrors() {
+    setError(null);
+    setUnverified(false);
   }
 
-  async function handleCreatePassword() {
-    try {
-      setLoading(true);
-      const result = await createAdminPassword(normalizedEmail, password);
-
-      if (result.needsVerification) {
-        router.replace({
-          pathname: "/(auth)/verify-email",
-          params: { email: result.email },
-        });
-        return;
-      }
-
-      router.replace(typeof next === "string" && next.startsWith("/admin") ? next : "/admin/published");
-    } catch (error) {
-      if (error instanceof AccountAlreadyExistsError) {
-        setStep("password");
-        setStepMessage("That admin account already exists. Sign in with the password for this email.");
-        setPassword("");
-        setConfirmPassword("");
-        return;
-      }
-
-      alert("Unable to create password", getAuthErrorMessage(error));
-    } finally {
-      setLoading(false);
-    }
+  function openInvite() {
+    router.push(isEmail(email) ? { pathname: "/invite", params: { email: normalizeEmail(email) } } : "/invite");
   }
 
-  function resetEmailStep() {
-    setStep("email");
-    setPassword("");
-    setConfirmPassword("");
-    setStepMessage("Enter your admin email first. If you were invited, you will create your password next.");
-  }
-
-  const disabled = loading || (step === "email" ? !emailValid : step === "password" ? !passwordValid : !createPasswordValid);
-  const submit = step === "email" ? handleEmailContinue : step === "password" ? handlePasswordLogin : handleCreatePassword;
   return (
     <View style={{ flex: 1, backgroundColor: C.page }}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: compact ? 20 : 48 }}>
@@ -159,16 +72,21 @@ export default function LoginScreen() {
             <View style={{ flex: wide ? 1 : undefined, width: "100%", maxWidth: 460, alignSelf: "center", backgroundColor: C.card, borderWidth: 1, borderColor: C.border, borderRadius: 16, padding: compact ? 24 : 36, gap: 28 }}>
               <View style={{ gap: 12 }}>
                 <View style={{ width: 44, height: 44, borderRadius: 12, backgroundColor: C.cardAlt, alignItems: "center", justifyContent: "center", marginBottom: 8 }}><Ionicons name="lock-closed-outline" size={20} color={C.accent} /></View>
-                <Text accessibilityRole="header" style={{ color: C.text, fontSize: 28, fontWeight: "600", letterSpacing: -0.8 }}>{step === "create_password" ? "Make it yours" : "Welcome back"}</Text>
-                <Text accessibilityLiveRegion="polite" style={{ color: C.muted, fontSize: 14, lineHeight: 22 }}>{stepMessage}</Text>
+                <Text accessibilityRole="header" style={{ color: C.text, fontSize: 28, fontWeight: "600", letterSpacing: -0.8 }}>Welcome back</Text>
+                <Text style={{ color: C.muted, fontSize: 14, lineHeight: 22 }}>Sign in with your admin email and password.</Text>
               </View>
               <View style={{ gap: 20 }}>
-                <AuthInput label="Email address" icon="mail-outline" autoComplete="email" keyboardType="email-address" placeholder="you@example.com" value={email} onChangeText={value => { setEmail(value); if (step !== "email") resetEmailStep(); }} onSubmitEditing={() => { if (!disabled) void submit(); }} />
-                {step !== "email" ? <AuthInput label={step === "create_password" ? "Create password" : "Password"} icon="lock-closed-outline" autoComplete={step === "create_password" ? "new-password" : "current-password"} placeholder="Enter your password" value={password} onChangeText={setPassword} secureTextEntry={!showPassword} rightElement={<PasswordToggle visible={showPassword} onPress={() => setShowPassword(current => !current)} />} onSubmitEditing={() => { if (!disabled) void submit(); }} /> : null}
-                {step === "create_password" ? <><Text style={{ color: C.muted, fontSize: 12, lineHeight: 19 }}>Use at least 8 characters, including uppercase, lowercase, and a number.</Text><AuthInput label="Confirm password" icon="shield-checkmark-outline" autoComplete="new-password" placeholder="Repeat your password" value={confirmPassword} onChangeText={setConfirmPassword} secureTextEntry={!showPassword} error={confirmPassword.length > 0 && password !== confirmPassword ? "Passwords do not match." : undefined} /></> : null}
-                {step === "password" ? <Pressable accessibilityRole="button" onPress={() => router.push("/(auth)/forgot-password")} style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-end" }}><Text style={{ color: C.accent, fontSize: 13 }}>Forgot password?</Text></Pressable> : null}
-                <PrimaryButton disabled={disabled} loading={loading} onPress={submit} title={loading ? "Please wait…" : step === "email" ? "Continue" : step === "password" ? "Sign in" : "Create password"} />
-                {step !== "email" ? <Pressable accessibilityRole="button" onPress={resetEmailStep} style={{ minHeight: 44, alignItems: "center", justifyContent: "center" }}><Text style={{ color: C.muted, fontSize: 13 }}>Use a different email</Text></Pressable> : null}
+                <AuthInput label="Email address" icon="mail-outline" autoComplete="email" keyboardType="email-address" placeholder="you@example.com" editable={!busy} value={email} onChangeText={value => { setEmail(value); clearErrors(); }} onSubmitEditing={submit} />
+                <View style={{ gap: 4 }}>
+                  <AuthInput label="Password" icon="lock-closed-outline" autoComplete="current-password" placeholder="Enter your password" editable={!busy} value={password} onChangeText={value => { setPassword(value); clearErrors(); }} secureTextEntry={!showPassword} rightElement={<PasswordToggle visible={showPassword} onPress={() => setShowPassword(current => !current)} />} onSubmitEditing={submit} />
+                  <TextButton align="flex-end" disabled={busy} onPress={() => router.push("/(auth)/forgot-password")} title="Forgot password?" />
+                </View>
+                <InlineMessage message={unverified ? "Your email isn't verified yet. Use your invitation code to verify it and finish setting up." : error}>
+                  {unverified ? <TextButton align="flex-start" onPress={openInvite} title="Verify with my invitation code" /> : null}
+                </InlineMessage>
+                <PrimaryButton disabled={!ready || busy} loading={busy} onPress={submit} title={busy ? "Signing in…" : "Sign in"} />
+                <Divider />
+                <OutlineButton disabled={busy} onPress={openInvite} title="I have an invitation code" />
               </View>
               <View style={{ borderTopWidth: 1, borderTopColor: C.border, paddingTop: 20, flexDirection: "row", gap: 8 }}><Ionicons name="shield-checkmark-outline" size={15} color={C.faint} /><Text style={{ flex: 1, color: C.faint, fontSize: 12, lineHeight: 19 }}>An invitation is required. Contact your workspace administrator for access.</Text></View>
             </View>
