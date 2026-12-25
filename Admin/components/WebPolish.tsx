@@ -10,9 +10,9 @@ export function WebPolish() {
       * { scrollbar-width: thin; scrollbar-color: #41454d transparent; }
       [role="button"], [role="switch"], input, textarea { transition: background-color 120ms ease-out, border-color 120ms ease-out, opacity 120ms ease-out; }
       [role="button"]:hover:not([aria-disabled="true"]) { filter: brightness(1.12); }
-      [role="button"]:focus-visible, [role="switch"]:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid #b8abf5 !important; outline-offset: 3px; }
-      input, textarea { caret-color: #b8abf5; }
-      ::selection { background: #514567; color: #fff; }
+      [role="button"]:focus-visible, [role="switch"]:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid #abcef5 !important; outline-offset: 3px; }
+      input, textarea { caret-color: #abcef5; }
+      ::selection { background: #455567; color: #fff; }
       [data-toast="enter"] { animation: toast-in 220ms cubic-bezier(.23,1,.32,1) both; }
       [data-toast="exit"] { animation: toast-out 140ms ease-out both; }
       [data-drawer="open"] { animation: drawer-in 220ms cubic-bezier(.23,1,.32,1) both; }
