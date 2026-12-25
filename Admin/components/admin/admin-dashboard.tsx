@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { Redirect, useFocusEffect, useRouter } from "expo-router";
+import { Href, Redirect, useFocusEffect, useRouter } from "expo-router";
 import { PropsWithChildren, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Image, PanResponder, Pressable, ScrollView, Switch, Text, TextInput, View, useWindowDimensions } from "react-native";
 
@@ -1513,12 +1513,13 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
     });
   }
 
-  function navigateAwayFromAdminDetail(route: string) {
+  function navigateAwayFromAdminDetail(route: string, mode: "push" | "replace" = "push") {
+    const go = () => (mode === "replace" ? router.replace(route as Href) : router.push(route as Href));
     if (view === "admins" && adminManagementMode === "detail" && hasUnsavedAdminPermissionChanges) {
-      discardAdminPermissionChanges(() => router.push(route));
+      discardAdminPermissionChanges(go);
       return;
     }
-    router.push(route);
+    go();
   }
 
   function toggleSelectedAdminPermission(permission: AdminPermission) {
@@ -1919,7 +1920,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
         accessibilityState={{ selected: item.active }}
         onPress={() => {
           if (mobileNavigation) setMobileMenuOpen(false);
-          navigateAwayFromAdminDetail(item.route);
+          navigateAwayFromAdminDetail(item.route, "replace");
         }}
         style={{
           minHeight: 48,
@@ -2123,7 +2124,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
                 <Text style={{ color: t.text, fontSize: 14, fontWeight: "500" }}>Welcome back,</Text>
                 <Pressable
                   disabled={!needsAdminName || !canManageProfile}
-                  onPress={() => navigateAwayFromAdminDetail("/admin/profile")}
+                  onPress={() => navigateAwayFromAdminDetail("/admin/profile", "replace")}
                   style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
                 >
                   <Text style={{ color: needsAdminName ? t.activeText : t.text, fontSize: 14, fontWeight: "500" }}>{adminName}</Text>
@@ -2133,7 +2134,7 @@ export function AdminDashboardScreen({ questId, view }: { questId?: string; view
               <Text style={{ color: t.muted, fontSize: 13, fontWeight: "500" }}>QuestLife workspace</Text>
             </View>
             {canViewInbox ? (
-              <Pressable accessibilityRole="button" accessibilityLabel={`Inbox, ${unreadCount} unread`} onPress={() => navigateAwayFromAdminDetail("/admin/inbox")} style={{ width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" }}>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Inbox, ${unreadCount} unread`} onPress={() => navigateAwayFromAdminDetail("/admin/inbox", "replace")} style={{ width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" }}>
                 <Ionicons name={unreadCount ? "notifications" : "notifications-outline"} size={23} color={t.muted} />
                 {unreadCount ? (
                   <View style={{ position: "absolute", right: 8, top: 8, minWidth: 16, height: 16, borderRadius: 8, backgroundColor: nova.red, alignItems: "center", justifyContent: "center", paddingHorizontal: 4 }}>
