@@ -187,7 +187,6 @@ export function LogLoreFlow({ guestMode = false, visible, quest, onFinished, ini
         category={quest.category}
         xp={completionRef.current?.xpAwarded ?? null}
         photoCount={validPhotoUris.length}
-        photoUri={validPhotoUris[0]}
         duration={duration}
         busy={busy}
         error={error}

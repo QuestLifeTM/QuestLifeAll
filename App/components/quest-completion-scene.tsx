@@ -1,13 +1,15 @@
 import { Pressable } from "@/components/raised-pressable";
 import { Ionicons } from "@expo/vector-icons";
+import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useEffect, useState } from "react";
 import { Platform, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type TextInputProps } from "react-native";
 import Animated, { cancelAnimation, Easing, Extrapolation, interpolate, useAnimatedProps, useAnimatedStyle, useSharedValue, withRepeat, withTiming, type SharedValue } from "react-native-reanimated";
 import Svg, { Path } from "react-native-svg";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { T } from "@/components/theme";
-import { QuestWrapContent } from "@/components/quest-wrap-content";
+import { getCompletionBackground } from "@/components/quest-completion-background";
 import { getCompletionBannerPalette, getCompletionPalette } from "@/components/quest-completion-palette";
 import { CardSheen, CompletionBanner, MedallionAura, MedallionSheen, RewardHeading } from "@/components/quest-completion-effects";
 import { completionCues as CUE, completionProgress as progress } from "@/lib/completion-motion";
@@ -138,12 +140,13 @@ function StatCard({ label, icon, value, fallback, start, clock, color, reduced, 
   </View>;
 }
 
-type Props = { active: boolean; questTitle: string; category?: QuestCategory; xp: number | null; photoCount: number; photoUri?: string; duration: string; busy: boolean; error: string | null; guestMode: boolean; onContinue: () => void; onShare: () => void; onRetry: () => void };
+type Props = { active: boolean; questTitle: string; category?: QuestCategory; xp: number | null; photoCount: number; duration: string; busy: boolean; error: string | null; guestMode: boolean; onContinue: () => void; onShare: () => void; onRetry: () => void };
 
-export function QuestCompletionScene({ active, questTitle, category, xp, photoCount, photoUri, duration, busy, error, guestMode, onContinue, onShare, onRetry }: Props) {
+export function QuestCompletionScene({ active, questTitle, category, xp, photoCount, duration, busy, error, guestMode, onContinue, onShare, onRetry }: Props) {
   const reduced = useReducedMotionPreference();
-  const isWrap = Platform.OS === "ios";
-  const palette = getCompletionPalette(T.isDark);
+  const insets = useSafeAreaInsets();
+  // The supplied artwork fades to white, so keep its foreground readable in either theme.
+  const palette = getCompletionPalette(Platform.OS === "ios" ? false : T.isDark);
   const bannerPalette = getCompletionBannerPalette(T.isDark, Platform.OS === "ios" ? category : undefined);
   const { fontScale } = useWindowDimensions();
   const viewport = useAppViewport();
@@ -158,7 +161,7 @@ export function QuestCompletionScene({ active, questTitle, category, xp, photoCo
   const heroSize = stageHeight < 580 ? 160 : 190;
   const headingY = stageHeight * 0.54;
   const statsY = Math.max(stageHeight * 0.80, headingY + summaryHeight + 28);
-  const contentHeight = isWrap ? Math.max(surfaceHeight, 540 + Math.max(0, fontScale - 1) * 220) : Math.max(stageHeight, statsY + 110 + Math.max(0, fontScale - 1) * 46);
+  const contentHeight = Math.max(stageHeight, statsY + 110 + Math.max(0, fontScale - 1) * 46);
   const heroY = stageHeight * 0.30;
   const initialHeroY = stageHeight * 0.39;
   const seconds = parseCompletionDuration(duration);
@@ -190,14 +193,20 @@ export function QuestCompletionScene({ active, questTitle, category, xp, photoCo
   const introTitleStyle = useAnimatedStyle(() => ({ opacity: reduced ? 0 : progress(clock.get(), 180, 220) * (1 - progress(clock.get(), CUE.compact, 230)), transform: [{ translateY: -32 * progress(clock.get(), CUE.compact, 230) }, { scale: 1 - 0.28 * progress(clock.get(), CUE.compact, 230) }] }));
   const headingStyle = useAnimatedStyle(() => ({ opacity: progress(clock.get(), CUE.bannerGone, 100), transform: [{ translateY: reduced ? 0 : 13 * (1 - easeOut(progress(clock.get(), CUE.bannerGone, 220))) }] }));
   const subtitleStyle = useAnimatedStyle(() => ({ opacity: progress(clock.get(), CUE.summary - 140, 280) }));
-  const introHandoffStyle = useAnimatedStyle(() => ({ opacity: isWrap ? 1 - progress(clock.get(), CUE.bannerGone, CUE.summary - CUE.bannerGone) : 1 }));
   const actionsStyle = useAnimatedStyle(() => ({ opacity: progress(clock.get(), CUE.actions, 220) }));
   return <View style={[styles.root, { backgroundColor: palette.surface }]}>
+    {Platform.OS === "ios" ? <Image
+      source={getCompletionBackground(category)}
+      contentFit="fill"
+      accessible={false}
+      pointerEvents="none"
+      style={[StyleSheet.absoluteFillObject, { top: -insets.top - 12, bottom: -insets.bottom }]}
+    /> : null}
     <View style={styles.sceneViewport} onLayout={({ nativeEvent: { layout: bounds } }) => { setSurfaceHeight(bounds.height); setSurfaceWidth(bounds.width); }}>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1 }}>
-        <View style={{ minHeight: contentHeight, ...(isWrap ? {} : { height: contentHeight }), width: "100%", overflow: "hidden" }}>
+        <View style={{ minHeight: contentHeight, height: contentHeight, width: "100%", overflow: "hidden" }}>
           <CompletionBanner clock={clock} phase={idle} reduced={reduced} width={surfaceWidth} top={initialHeroY - heroSize * 0.65} height={heroSize * 1.3} palette={bannerPalette} />
-          <Animated.View pointerEvents="none" style={[styles.heroAnchor, { top: heroY - heroSize / 2 }, introHandoffStyle]}>
+          <Animated.View pointerEvents="none" style={[styles.heroAnchor, { top: heroY - heroSize / 2 }]}>
             <Animated.View style={heroStyle}><CompletionMedallion color={palette.medallion} size={heroSize} phase={idle} reduced={reduced} /></Animated.View>
             {[0, 1, 2, 3].map((index) => <HeroSpark key={index} {...{ index, clock, idle, reduced }} color={palette.stripStreak} />)}
           </Animated.View>
@@ -205,7 +214,6 @@ export function QuestCompletionScene({ active, questTitle, category, xp, photoCo
             <RewardHeading text={"Quest\ncomplete!"} color={palette.blue} clock={clock} start={650} reduced={reduced} intro />
             {[-1, 1].flatMap((side) => [0, 1].map((index) => <View key={`${side}-${index}`} style={{ position: "absolute", top: 4 + index * 23, left: surfaceWidth / 2 + side * (94 + index * 12), width: index ? 5 : 9, height: index ? 5 : 9, backgroundColor: palette.stripEdge, transform: [{ rotate: "20deg" }] }} />))}
           </Animated.View>
-          {isWrap ? <QuestWrapContent clock={clock} reduced={reduced} width={surfaceWidth} height={contentHeight} photoUri={photoUri} duration={duration} xp={xp} questTitle={questTitle} /> : <>
           <View onLayout={({ nativeEvent }) => { if (nativeEvent.layout.height > 0) setSummaryHeight(nativeEvent.layout.height); }} style={[styles.summary, { top: headingY, paddingHorizontal: layout.horizontalPadding }]}>
             <Animated.View style={[{ alignSelf: "stretch" }, headingStyle]}><RewardHeading text="Quest completed!" color={palette.blue} clock={clock} start={CUE.summary + 120} reduced={reduced} /></Animated.View>
             <Animated.View style={[{ alignItems: "center", gap: 7 }, subtitleStyle]}><Text style={[styles.subtitle, { color: palette.copy }]}>You showed up. You followed through.</Text><Text numberOfLines={1} style={{ fontFamily: "Rubik", fontSize: 12, lineHeight: 18, color: palette.copy, textAlign: "center" }}>{questTitle}</Text></Animated.View>
@@ -215,7 +223,6 @@ export function QuestCompletionScene({ active, questTitle, category, xp, photoCo
             <StatCard label="TIME SPENT" icon="time-outline" value={seconds ?? 0} fallback={seconds === null ? duration : undefined} isTime start={CUE.time} clock={clock} reduced={reduced} color={palette.blue} />
             <StatCard label="PHOTOS" icon="images-outline" value={photoCount} start={CUE.photos} clock={clock} reduced={reduced} color={palette.photos} />
           </View>
-          </>}
         </View>
       </ScrollView>
     </View>
