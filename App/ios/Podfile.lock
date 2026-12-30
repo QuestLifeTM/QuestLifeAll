@@ -28,12 +28,12 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
-  - EXConstants (58.0.13):
+  - EXConstants (58.0.14):
     - ExpoModulesCore
   - EXJSONUtils (58.0.1)
   - EXManifests (58.0.1):
     - ExpoModulesCore
-  - Expo (58.0.19):
+  - Expo (58.0.21):
     - ExpoModulesCore
     - ExpoModulesJSI
     - hermes-engine
@@ -60,13 +60,13 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
-  - expo-dev-client (58.0.15):
+  - expo-dev-client (58.0.17):
     - EXManifests
     - expo-dev-launcher
     - expo-dev-menu
     - expo-dev-menu-interface
     - EXUpdatesInterface
-  - expo-dev-launcher (58.0.15):
+  - expo-dev-launcher (58.0.17):
     - EXManifests
     - expo-dev-menu
     - expo-dev-menu-interface
@@ -97,8 +97,8 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
-  - expo-dev-menu (58.0.11):
-    - expo-dev-menu/Main (= 58.0.11)
+  - expo-dev-menu (58.0.12):
+    - expo-dev-menu/Main (= 58.0.12)
     - hermes-engine
     - RCTRequired
     - RCTTypeSafety
@@ -122,7 +122,7 @@ PODS:
     - ReactNativeDependencies
     - Yoga
   - expo-dev-menu-interface (58.0.1)
-  - expo-dev-menu/Main (58.0.11):
+  - expo-dev-menu/Main (58.0.12):
     - EXManifests
     - expo-dev-menu-interface
     - ExpoModulesCore
@@ -151,19 +151,21 @@ PODS:
     - Yoga
   - ExpoApplication (58.1.2):
     - ExpoModulesCore
-  - ExpoAsset (58.0.18):
+  - ExpoAsset (58.0.19):
     - ExpoModulesCore
   - ExpoAudio (58.0.10):
     - ExpoModulesCore
   - ExpoBlur (58.0.5):
     - ExpoModulesCore
-  - ExpoCamera (58.0.12):
+  - ExpoBrightness (58.0.3):
     - ExpoModulesCore
-  - ExpoCameraBarcodeScanning (58.0.12):
+  - ExpoCamera (58.0.14):
+    - ExpoModulesCore
+  - ExpoCameraBarcodeScanning (58.0.14):
     - ExpoCamera
   - ExpoClipboard (58.0.4):
     - ExpoModulesCore
-  - ExpoContacts (58.0.9):
+  - ExpoContacts (58.0.10):
     - ExpoModulesCore
   - ExpoCrypto (58.0.7):
     - ExpoModulesCore
@@ -171,17 +173,17 @@ PODS:
     - ExpoModulesCore
   - ExpoDomWebView (58.0.2):
     - ExpoModulesCore
-  - ExpoFileSystem (58.0.11):
+  - ExpoFileSystem (58.0.13):
     - ExpoModulesCore
-  - ExpoFont (58.0.10):
+  - ExpoFont (58.0.11):
     - ExpoModulesCore
   - ExpoGlassEffect (58.0.5):
     - ExpoModulesCore
   - ExpoHaptics (58.0.7):
     - ExpoModulesCore
-  - ExpoImage (58.0.17):
+  - ExpoImage (58.0.18):
     - ExpoModulesCore
-  - ExpoImageManipulator (58.0.15):
+  - ExpoImageManipulator (58.0.16):
     - ExpoModulesCore
   - ExpoImagePicker (58.0.10):
     - ExpoModulesCore
@@ -189,16 +191,16 @@ PODS:
     - ExpoModulesCore
   - ExpoLinearGradient (58.0.3):
     - ExpoModulesCore
-  - ExpoLinking (58.0.14):
+  - ExpoLinking (58.0.15):
     - ExpoModulesCore
-  - ExpoLocation (58.0.19):
+  - ExpoLocation (58.0.20):
     - ExpoModulesCore
   - ExpoLogBox (58.0.13):
     - React-Core
-  - ExpoMediaLibrary (58.0.12):
+  - ExpoMediaLibrary (58.0.13):
     - ExpoModulesCore
     - React-Core
-  - ExpoModulesCore (58.0.26):
+  - ExpoModulesCore (58.0.28):
     - ExpoModulesJSI
     - hermes-engine
     - RCTRequired
@@ -223,41 +225,43 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
-  - ExpoModulesJSI (58.0.19):
+  - ExpoModulesJSI (58.0.21):
     - React-Core
     - ReactCommon
-  - ExpoModulesWorklets (58.0.26):
+  - ExpoModulesWorklets (58.0.28):
     - ExpoModulesCore
     - ExpoModulesJSI
-  - ExpoModulesWorkletsAdapter (58.0.26):
+  - ExpoModulesWorkletsAdapter (58.0.28):
     - ExpoModulesCore
     - ExpoModulesJSI
     - ExpoModulesWorklets
     - RNWorklets
-  - ExpoNotifications (58.1.6):
+  - ExpoNotifications (58.1.7):
     - ExpoModulesCore
-  - ExpoRouter (58.0.26):
+  - ExpoRouter (58.0.28):
     - ExpoModulesCore
     - RNScreens
   - ExpoSecureStore (58.0.2):
     - ExpoModulesCore
   - ExpoSensors (58.0.4):
     - ExpoModulesCore
-  - ExpoSharing (58.0.20):
+  - ExpoSharing (58.0.21):
     - ExpoModulesCore
   - ExpoSQLite (58.0.14):
     - ExpoModulesCore
   - ExpoStatusBar (58.0.4):
     - ExpoModulesCore
-  - ExpoSystemUI (58.0.6):
+  - ExpoSystemUI (58.0.7):
     - ExpoModulesCore
   - ExpoTaskManager (58.0.12):
     - ExpoModulesCore
     - UMAppLoader
-  - ExpoWebBrowser (58.0.6):
+  - ExpoVideo (58.0.13):
+    - ExpoModulesCore
+  - ExpoWebBrowser (58.0.7):
     - ExpoModulesCore
   - EXStructuredHeaders (58.0.1)
-  - EXUpdates (58.0.18):
+  - EXUpdates (58.0.19):
     - EASClient
     - EXManifests
     - ExpoModulesCore
@@ -296,6 +300,8 @@ PODS:
     - ReactNativeDependencies
   - glog (0.3.5):
     - ReactNativeDependencies
+  - HapticPattern (1.0.0):
+    - ExpoModulesCore
   - hermes-engine (260318099.0.4):
     - hermes-engine/Pre-built (= 260318099.0.4)
   - hermes-engine/Pre-built (260318099.0.4)
@@ -2515,6 +2521,7 @@ DEPENDENCIES:
   - ExpoAsset (from `../../node_modules/expo-asset/ios`)
   - ExpoAudio (from `../../node_modules/expo-audio/ios`)
   - ExpoBlur (from `../../node_modules/expo-blur/ios`)
+  - ExpoBrightness (from `../../node_modules/expo-brightness/ios`)
   - ExpoCamera (from `../../node_modules/expo-camera/ios/ExpoCamera.podspec`)
   - ExpoCameraBarcodeScanning (from `../../node_modules/expo-camera/ios/ExpoCameraBarcodeScanning.podspec`)
   - ExpoClipboard (from `../../node_modules/expo-clipboard/ios`)
@@ -2548,6 +2555,7 @@ DEPENDENCIES:
   - ExpoStatusBar (from `../../node_modules/expo-status-bar/ios`)
   - ExpoSystemUI (from `../../node_modules/expo-system-ui/ios`)
   - ExpoTaskManager (from `../../node_modules/expo-task-manager/ios`)
+  - ExpoVideo (from `../../node_modules/expo-video/ios/ExpoVideo.podspec`)
   - ExpoWebBrowser (from `../../node_modules/expo-web-browser/ios`)
   - EXStructuredHeaders (from `../../node_modules/expo-structured-headers/ios`)
   - EXUpdates (from `../../node_modules/expo-updates/ios`)
@@ -2556,6 +2564,7 @@ DEPENDENCIES:
   - FBLazyVector (from `build/rncore-facades/FBLazyVector`)
   - fmt (from `build/rndeps-facades/fmt`)
   - glog (from `build/rndeps-facades/glog`)
+  - HapticPattern (from `../modules/haptic-pattern/ios`)
   - hermes-engine (from `../../node_modules/react-native/sdks/hermes-engine/hermes-engine.podspec`)
   - RCT-Folly (from `build/rndeps-facades/RCT-Folly`)
   - RCTDeprecation (from `build/rncore-facades/RCTDeprecation`)
@@ -2685,6 +2694,8 @@ EXTERNAL SOURCES:
     :path: "../../node_modules/expo-audio/ios"
   ExpoBlur:
     :path: "../../node_modules/expo-blur/ios"
+  ExpoBrightness:
+    :path: "../../node_modules/expo-brightness/ios"
   ExpoCamera:
     :podspec: "../../node_modules/expo-camera/ios/ExpoCamera.podspec"
   ExpoCameraBarcodeScanning:
@@ -2751,6 +2762,8 @@ EXTERNAL SOURCES:
     :path: "../../node_modules/expo-system-ui/ios"
   ExpoTaskManager:
     :path: "../../node_modules/expo-task-manager/ios"
+  ExpoVideo:
+    :podspec: "../../node_modules/expo-video/ios/ExpoVideo.podspec"
   ExpoWebBrowser:
     :path: "../../node_modules/expo-web-browser/ios"
   EXStructuredHeaders:
@@ -2767,6 +2780,8 @@ EXTERNAL SOURCES:
     :path: build/rndeps-facades/fmt
   glog:
     :path: build/rndeps-facades/glog
+  HapticPattern:
+    :path: "../modules/haptic-pattern/ios"
   hermes-engine:
     :podspec: "../../node_modules/react-native/sdks/hermes-engine/hermes-engine.podspec"
     :tag: hermes-v260318099.0.2
@@ -2954,59 +2969,62 @@ SPEC CHECKSUMS:
   DoubleConversion: 501a575c40c0b50c89685762dd3e415e6bb26fb0
   EASClient: 672e41a9aa3481e4f4efbea7fc001573d9a7fa85
   Ease: aaedae05943f42061648f6195ad4a9fba64e5a08
-  EXConstants: e90e362a4ffafaa03999f456bf81d7fb8021db9d
+  EXConstants: 0f47f210481f0a4eae5f0c82d3031ebb7fa1302e
   EXJSONUtils: d59bf6b18639752631a81818559b2675a46f99e2
   EXManifests: b0b83ad894166f7e080b18814c5e73aed46e366e
-  Expo: dbf974c6df7a0fbb3877ea2a17b6593e3be5710f
-  expo-dev-client: 630c10eb8c9a46f367b85158a8ed0baf8f82e196
-  expo-dev-launcher: a2e3f730a9087e358a9ce2243b7aba94c34058dd
-  expo-dev-menu: 467097ec7bcafceb0fd2d32328bc6315a0ed6ba9
+  Expo: 5665040cd3f8ce6756cf487e36beb7afa86b1004
+  expo-dev-client: 4c8346ef498f6966d413afe9fe1906aa69b6d919
+  expo-dev-launcher: 768bfc33a94754b4f69f9aa769b5a4e54ffab09f
+  expo-dev-menu: 6b2030d709633f4b0aa58bfeca54b612235e5a4c
   expo-dev-menu-interface: d304e400271187edf1534704a4a05dcc140076e2
   ExpoApplication: c83355b2f69f996b5d26b64fef39228e7f1e1208
-  ExpoAsset: 9548991f0332bd8ed8819299e0b413d713104a1a
+  ExpoAsset: 9c966d4d2c67a13de7d449561558f782df1c1787
   ExpoAudio: 7f919daf0ebf1b0e1cf8b7464b7c85be6664a412
   ExpoBlur: 68f7f85ae6584f0bec52a0a42ee5088b093d1473
-  ExpoCamera: baa3429b8e3609ffd9f17888978e1963ca1171e5
-  ExpoCameraBarcodeScanning: 64af648214637c7e6e16f3d7e8a50d9828fcefdd
+  ExpoBrightness: c65a0d313ae7fc7ce4941c6a1c27fbe07b2aaa7d
+  ExpoCamera: 5d9ae8e9c52e102d9a21b2a903478dcd79ce3ddc
+  ExpoCameraBarcodeScanning: 31cb394606255ac478b9c33929e6b0a8f6c0925d
   ExpoClipboard: 244adf0a38b60ec7105e217042dd266a722f5a5e
-  ExpoContacts: e406e96e4f37d3df65e22ecb66b3200cb15b9390
+  ExpoContacts: 110ae8546fd2c34a102416ce402e9cac290d8cb3
   ExpoCrypto: 33ede543a3747abbef071c3bd747135ccc4e4fd5
   ExpoDevice: 77a9816436a09a0bfc00f5ace649c6ccb219b96d
   ExpoDomWebView: b2a6d681b9d34c23b1f584321386ca8da1d36afb
-  ExpoFileSystem: b35d87e5219408a4052ee5adde99962d014efb09
-  ExpoFont: b215bc738b2e3fba7ffed79903a6fccf66959dd0
+  ExpoFileSystem: b619d80b490c53117a9a9c976021a4ce5a9da440
+  ExpoFont: 77eaad26c6a7ef6be8d431963358def09d8e3a73
   ExpoGlassEffect: 6594e055df1e0b88d34cc189ba0b21589adec6bf
   ExpoHaptics: c95d1e2162895e710b68dd912eec619900ebdf33
-  ExpoImage: 04f6e13379ea155eec04e99499baefba1c313f77
-  ExpoImageManipulator: 139951e974e9ea9663479c20e9726e4587c18ea9
+  ExpoImage: 1fea785e0480502eb9b5a7cf65257e0f5a3e2b75
+  ExpoImageManipulator: a480e23723df0ed8d2d67b1251eb3a0afe26a42e
   ExpoImagePicker: a466134ec92fed0b38bbf9062c7eb5f3c8c49d94
   ExpoKeepAwake: fd18a5d233329013c578030ad399d8e10b252b5f
   ExpoLinearGradient: 0a669599d57e1421c4718d59eed8c96fe02c1467
-  ExpoLinking: 0937be9faa1580dee244062cc4c5a77732dc2c4d
-  ExpoLocation: c53c819086d289897111caf450e73b45d0fdf4b6
+  ExpoLinking: c4c98c2c889e183ab2cdd95c5d0739a3e187e6c0
+  ExpoLocation: 743cb999a9e622b6cdb76298cd3dee0956e221f1
   ExpoLogBox: 624d64042d73abe0dc230a24b1a9f835adb2cec9
-  ExpoMediaLibrary: 2624e0e1268d19ceb8cb1d69936535caaeccf887
-  ExpoModulesCore: c6ab477102fcf003398acfc414636b67b2900e2a
-  ExpoModulesJSI: d9f7f7a1625c1a29cb116a6c264f1752230d4783
-  ExpoModulesWorklets: 208e6112a0467df1cc21530e280d650a3adf6261
-  ExpoModulesWorkletsAdapter: 5aa0f060bc338892e8958e3a3db4598c19f59b17
-  ExpoNotifications: d0ab853f324bacf76f0fe32d06eba2e1f8532ca5
-  ExpoRouter: c5f712d2c761df71f8c9a42739f6ecae38ba8315
+  ExpoMediaLibrary: 378277a96cb72d49a7c21dddefdbfa69d734506f
+  ExpoModulesCore: 838f24deea107696914cd2ab6272ad2bd66602e7
+  ExpoModulesJSI: 0c41d2327b3002cc736e81465a3e5e55b6d93b94
+  ExpoModulesWorklets: e010ffcda2ad799980848396501c9cd2bea18ef5
+  ExpoModulesWorkletsAdapter: 3400bb01c4a36e512604d1c78d26a94bfed2c589
+  ExpoNotifications: 490c89589ecd1df1c014f569d833b650b44deac2
+  ExpoRouter: f9bcec9be9c8faf06cac2c5fb3b00fc570f9491b
   ExpoSecureStore: 64e1fe78b5b0a1edb61beff044bb2cad03084f9c
   ExpoSensors: c126f95565e222791ba5e9ce8535e4e2ecfad1c3
-  ExpoSharing: 3287d1b7e0382c59f346df0c0b80da9acb899cb1
+  ExpoSharing: 9357d62bd6b4ee872aa57d5f03f0d700dfcaf0ca
   ExpoSQLite: e36e471b931a62bae175a55fb659e2519df9a740
   ExpoStatusBar: 56aa9746e1bee4d8adbab12f4d7efc97000ac49f
-  ExpoSystemUI: 7f794f868bd10f62788f85bf169bc8ca45fbe736
+  ExpoSystemUI: bfbae2409cccd81019ac00a8f57a8724f0534cfd
   ExpoTaskManager: a9a9c3ccecdf3e0b76d11c35893a5ee0989ccd7a
-  ExpoWebBrowser: 2999ed3f2ee8c06985cb37b4ac566328ca0e4c7a
+  ExpoVideo: 0b19d4dc0813a3799dfba992b3c15ab6e3379dab
+  ExpoWebBrowser: 2156882323a8634b7f01a8e2595d52187eb42fea
   EXStructuredHeaders: d38b81fb2ff838c15bf28135deb247e76293d2b9
-  EXUpdates: 9ae98510134bbacb8b94f46c561f5ba8da45c2a2
+  EXUpdates: 4d78aca23853515d37b92461c59aedcee6d8f229
   EXUpdatesInterface: 1c6a522d0eb0485f4de3fa55d0316288763b3f10
   fast_float: 7c925d1cebf8328d4018d061f49377e9f887e3b4
   FBLazyVector: fdebac2dfe9c53bca49f8218fbdf1e24e36c8be0
   fmt: ba0886e864ebb21d14c98b2e12e164b8002f5b93
   glog: 3cf7cb46f743c4bc758ae3e6d9c15bd1b4cfd6d4
+  HapticPattern: 27fb10e4e31a616eede9a1d10f0de5a7844b56d5
   hermes-engine: 6a00d96909f1648698fe5419972fe3c9e628755e
   RCT-Folly: 82921e585c0400eda46fac1068297aa9dfb035e4
   RCTDeprecation: e134f2a2c096a6450f5fcbbe949531f913a2ff04

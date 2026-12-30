@@ -27,6 +27,7 @@
     "expo-audio": "~58.0.10",
     "expo-auth-session": "~58.0.16",
     "expo-blur": "~58.0.5",
+    "expo-brightness": "~58.0.2",
     "expo-camera": "~58.0.14",
     "expo-clipboard": "~58.0.4",
     "expo-constants": "~58.0.13",
